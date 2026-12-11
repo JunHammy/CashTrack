@@ -1,0 +1,399 @@
+import { useEffect, useState } from 'react'
+import { Download, Fingerprint, Moon, Sun, Upload } from 'lucide-react'
+import { db, type Settings as SettingsType } from '../db/db'
+import { useLedger } from '../hooks/useLedger'
+import {
+    authorizeDrive,
+    backupToDrive,
+    findCurrentBackup,
+    findLatestBackupEntry,
+    hasRemoteBackup,
+    isBackupStale,
+    overwriteRemoteAfterConflict,
+} from '../services/googleDriveService'
+import { hashPin, registerPasskey } from '../services/securityService'
+import { generateBackupRecoveryKey, importBackupRecoveryKey } from '../services/backupEncryption'
+import { importSnapshot, validateSnapshot, type ImportMode } from '../core/snapshot'
+import { exportDatabaseSnapshot, snapshotRepository } from '../db/snapshotRepository'
+import { downloadBlob } from '../utils/format'
+import { undoSnapshotChange, undoTransactionReplacement } from '../db/undoActions'
+import type { UndoOperation } from '../core/undoStack'
+
+interface Props {
+    settings: SettingsType
+    dark: boolean
+    onDark: (value: boolean) => void
+    onToast: (message: string) => void
+    onUndo: (action: () => Promise<void>, label: string, operation: UndoOperation) => void
+}
+
+const INITIAL_STATUS_TIME = Date.now()
+
+export default function Settings({ settings, dark, onDark, onToast, onUndo }: Props) {
+    const { transactions } = useLedger()
+    const [currency, setCurrency] = useState(settings.currencySymbol)
+    const [category, setCategory] = useState('')
+    const [account, setAccount] = useState('')
+    const [clientId, setClientId] = useState(settings.googleClientId ?? '')
+    const [pin, setPin] = useState('')
+    const [snapshotMode, setSnapshotMode] = useState<ImportMode>('merge')
+    const [pendingEncryption, setPendingEncryption] = useState<{ key: CryptoKey; recoveryKey: string } | null>(null)
+    const [recoveryKeyInput, setRecoveryKeyInput] = useState('')
+    const [driveBackupState, setDriveBackupState] = useState<{ clientId: string | null; exists: boolean | null }>(() => ({
+        clientId: settings.googleClientId,
+        exists: null,
+    }))
+    const driveBackupExists = driveBackupState.clientId === settings.googleClientId ? driveBackupState.exists : null
+    const [statusTime, setStatusTime] = useState(INITIAL_STATUS_TIME)
+    const save = async (patch: Partial<SettingsType>) => db.settings.update('default', patch)
+    useEffect(() => {
+        let active = true
+        const clientId = settings.googleClientId
+        if (!clientId) return () => { active = false }
+        void hasRemoteBackup({ googleClientId: clientId }, false).then(exists => {
+            if (active) setDriveBackupState({ clientId, exists })
+        }).catch(() => {
+            if (active) setDriveBackupState({ clientId, exists: false })
+        })
+        return () => { active = false }
+    }, [settings.googleClientId])
+    useEffect(() => {
+        const timer = window.setInterval(() => setStatusTime(Date.now()), 60_000)
+        return () => window.clearInterval(timer)
+    }, [])
+    const addCategory = async () => { const v = category.trim(); if (v && !settings.categories.includes(v)) { await save({ categories: [...settings.categories, v] }); setCategory('') } }
+    const addAccount = async () => { const v = account.trim(); if (v && !settings.accounts.includes(v)) { await save({ accounts: [...settings.accounts, v] }); setAccount('') } }
+    const importFile = async (file?: File) => {
+        if (!file) return
+        try {
+            const { previewImport } = await import('../services/excelService')
+            const preview = await previewImport(file)
+            if (preview.rejected.length) {
+                const reasonCounts = new Map<string, number>()
+                preview.rejected.forEach(row => row.reasons.forEach(reason => reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1)))
+                const details = [...reasonCounts].map(([reason, count]) => `${count} row(s): ${reason}`).join('\n')
+                const examples = preview.rejected.slice(0, 8).map(row => `Row ${row.rowNumber}: ${row.reasons.join('; ')}`).join('\n')
+                alert(`${preview.rejected.length} row(s) rejected:\n${details}\n\n${examples}`)
+            }
+            if (preview.valid === 0) { onToast('No valid rows to import'); return }
+            const replace = confirm(`${preview.valid} valid rows. Replace all existing transactions? Choose Cancel to merge.`)
+            const previous = await db.transactions.toArray()
+            await db.transaction('rw', db.transactions, async () => {
+                if (replace) await db.transactions.clear()
+                await db.transactions.bulkPut(preview.rows)
+            })
+            onUndo(undoTransactionReplacement(previous), 'Spreadsheet import', 'import')
+            onToast(`Imported ${preview.valid} transactions`)
+        } catch (error) {
+            console.error('Import failed', error)
+            onToast(error instanceof Error ? error.message : 'Import failed')
+        }
+    }
+    const exportData = async (format: 'xlsx' | 'csv') => {
+        try {
+            const { exportCsv, exportXlsx } = await import('../services/excelService')
+            if (format === 'xlsx') exportXlsx(transactions)
+            else exportCsv(transactions)
+            onToast('Export downloaded')
+        } catch (error) {
+            console.error('Export failed', error)
+            onToast('Something went wrong')
+        }
+    }
+    const exportSnapshotFile = async () => {
+        try {
+            const snapshot = await exportDatabaseSnapshot()
+            const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
+            downloadBlob(blob, `CashTrack_Snapshot_${new Date().toISOString().slice(0, 10)}.json`)
+            onToast('JSON snapshot exported')
+        } catch (error) {
+            console.error('Snapshot export failed', error)
+            onToast(error instanceof Error ? error.message : 'Snapshot export failed')
+        }
+    }
+    const importSnapshotFile = async (file?: File) => {
+        if (!file) return
+        try {
+            const input: unknown = JSON.parse(await file.text())
+            const validation = validateSnapshot(input)
+            if (!validation.valid) {
+                const details = validation.problems.map(problem => `${problem.path}: ${problem.message}`).join('\n')
+                alert(`Snapshot rejected:\n${details}`)
+                onToast('Snapshot rejected; local data was not changed')
+                return
+            }
+            if (!confirm(`Import ${validation.snapshot.transactionCount} transactions in ${snapshotMode} mode?`)) return
+            const previous = await exportDatabaseSnapshot()
+            const result = await importSnapshot(validation.snapshot, snapshotMode, snapshotRepository)
+            onUndo(undoSnapshotChange(previous), 'JSON snapshot import', 'import')
+            onToast(`Snapshot imported: ${result.inserted} new, ${result.updated} updated`)
+        } catch (error) {
+            console.error('Snapshot import failed', error)
+            onToast(error instanceof Error ? error.message : 'Snapshot import failed')
+        }
+    }
+    const backup = async () => {
+        const backupSettings = { ...settings, googleClientId: clientId.trim() || null }
+        try {
+            if (backupSettings.googleClientId) await authorizeDrive({ googleClientId: backupSettings.googleClientId })
+            await save({ googleClientId: backupSettings.googleClientId })
+            const result = await backupToDrive(backupSettings)
+            onToast(result ? 'Backup uploaded and verified' : 'Backup skipped because local data is empty')
+        } catch (error) {
+            console.error('Backup failed', error)
+            onToast(error instanceof Error ? error.message : 'Backup failed')
+        }
+    }
+    const generateEncryptionKey = async () => {
+        try {
+            setPendingEncryption(await generateBackupRecoveryKey())
+        } catch (error) {
+            console.error('Backup encryption setup failed', error)
+            onToast(error instanceof Error ? error.message : 'Backup encryption setup failed')
+        }
+    }
+    const confirmEncryptionKeySaved = async () => {
+        if (!pendingEncryption) return
+        try {
+            await save({ driveEncryptionKey: pendingEncryption.key })
+            setPendingEncryption(null)
+            onToast('Encryption enabled; tap Backup now to encrypt the current Drive snapshot')
+        } catch (error) {
+            console.error('Saving backup encryption key failed', error)
+            onToast(error instanceof Error ? error.message : 'Could not save encryption key')
+        }
+    }
+    const importRecoveryKeyToDevice = async () => {
+        try {
+            const key = await importBackupRecoveryKey(recoveryKeyInput)
+            await save({ driveEncryptionKey: key })
+            setRecoveryKeyInput('')
+            onToast('Recovery key added on this device')
+        } catch (error) {
+            console.error('Recovery key import failed', error)
+            onToast(error instanceof Error ? error.message : 'Recovery key is invalid')
+        }
+    }
+    const copyRecoveryKey = async () => {
+        if (!pendingEncryption) return
+        try {
+            await navigator.clipboard.writeText(pendingEncryption.recoveryKey)
+            onToast('Recovery key copied; store it somewhere safe offline')
+        } catch (error) {
+            console.error('Copying recovery key failed', error)
+            onToast('Copy failed; select the recovery key and copy it manually')
+        }
+    }
+    const restore = async () => {
+        try {
+            const backupEntry = await findLatestBackupEntry({
+                googleClientId: clientId.trim() || null,
+                driveEncryptionKey: settings.driveEncryptionKey,
+                lastBackupRemoteModifiedTime: settings.lastBackupRemoteModifiedTime,
+                backupDeviceId: settings.backupDeviceId,
+            }, true)
+            if (!backupEntry) { onToast('No Drive backup found'); return }
+            const backup = backupEntry.snapshot
+            const dates = backup.transactions.map(transaction => transaction.date).sort()
+            const dateRange = dates.length ? `${dates[0]} to ${dates[dates.length - 1]}` : 'no transactions'
+            const preview = `Restore ${backup.transactionCount} transactions (${dateRange}) exported ${new Date(backup.exportedAt).toLocaleString()}? This replaces current transactions.`
+            if (!confirm(preview)) return
+            const previous = await exportDatabaseSnapshot()
+            const result = await importSnapshot(backup, 'replace', snapshotRepository)
+            const restoredCurrent = backupEntry.name === 'ledgerflow_backup.json'
+            await save({
+                lastBackupRemoteModifiedTime: restoredCurrent ? backupEntry.currentModifiedTime : null,
+                backupConflictRemoteModifiedTime: null,
+                backupError: null,
+                driveAuthRequired: false,
+                ...(restoredCurrent && backupEntry.currentModifiedTime ? {
+                    lastSyncedAt: Date.parse(backupEntry.currentModifiedTime),
+                    lastBackupCount: backup.transactionCount,
+                } : {}),
+            })
+            onUndo(undoSnapshotChange(previous), 'Drive restore', 'restore')
+            onToast(`Restored ${result.inserted} transactions`)
+        } catch (error) {
+            console.error('Restore failed', error)
+            onToast(error instanceof Error ? error.message : 'Restore failed')
+        }
+    }
+    const restoreCurrentDriveCopy = async () => {
+        try {
+            const backup = await findCurrentBackup({
+                googleClientId: clientId.trim() || null,
+                driveEncryptionKey: settings.driveEncryptionKey,
+                lastBackupRemoteModifiedTime: settings.lastBackupRemoteModifiedTime,
+                backupDeviceId: settings.backupDeviceId,
+            }, true)
+            if (!backup) { onToast('No current Drive backup found'); return }
+            if (!backup.modifiedTime) throw new Error('Drive did not return a version time for the current backup')
+            const dates = backup.snapshot.transactions.map(transaction => transaction.date).sort()
+            const dateRange = dates.length ? `${dates[0]} to ${dates[dates.length - 1]}` : 'no transactions'
+            if (!confirm(`Use the Drive copy (${backup.snapshot.transactionCount} transactions, ${dateRange}) and replace local transactions? Your local conflict copy remains in Drive.`)) return
+            const previous = await exportDatabaseSnapshot()
+            const result = await importSnapshot(backup.snapshot, 'replace', snapshotRepository)
+            await save({
+                lastSyncedAt: Date.parse(backup.modifiedTime),
+                lastBackupRemoteModifiedTime: backup.modifiedTime,
+                lastBackupCount: backup.snapshot.transactionCount,
+                backupConflictRemoteModifiedTime: null,
+                backupError: null,
+                driveAuthRequired: false,
+            })
+            onUndo(undoSnapshotChange(previous), 'Drive conflict restore', 'restore')
+            onToast(`Restored ${result.inserted} transactions from Drive`)
+        } catch (error) {
+            console.error('Conflict restore failed', error)
+            onToast(error instanceof Error ? error.message : 'Could not restore the Drive copy')
+        }
+    }
+    const keepLocalAfterConflict = async () => {
+        if (settings.backupError !== 'conflict') return
+        if (!confirm('Replace the current Drive backup with this device’s transactions? The previous Drive copy and this device’s conflict snapshot will remain available.')) return
+        try {
+            if (clientId.trim()) await authorizeDrive({ googleClientId: clientId.trim() })
+            const result = await overwriteRemoteAfterConflict({
+                googleClientId: clientId.trim() || null,
+                driveEncryptionKey: settings.driveEncryptionKey,
+                lastBackupRemoteModifiedTime: settings.lastBackupRemoteModifiedTime,
+                backupDeviceId: settings.backupDeviceId,
+            }, settings.backupConflictRemoteModifiedTime)
+            onToast(result ? 'This device is now the current Drive backup' : 'No local transactions to back up')
+        } catch (error) {
+            console.error('Conflict resolution failed', error)
+            onToast(error instanceof Error ? error.message : 'Could not resolve the Drive conflict')
+        }
+    }
+    const enablePin = async () => { if (!/^\d{4,6}$/.test(pin)) { onToast('PIN must be 4–6 digits'); return } await save({ lockEnabled: true, pinHash: await hashPin(pin) }); setPin(''); onToast('PIN lock enabled') }
+    const enablePasskey = async () => { try { const cred = await registerPasskey(); await save({ lockEnabled: true, webauthnCredId: cred }); onToast('Passkey enabled') } catch (error) { console.error('Passkey setup failed', error); onToast('Something went wrong') } }
+
+    return <main className="page settings-page">
+        <header className="page-heading"><div><span className="eyebrow">PREFERENCES</span><h1>Settings</h1></div></header>
+
+        <section className="settings-card">
+            <h3>Appearance</h3>
+            <button className="theme-button" onClick={() => onDark(!dark)} aria-pressed={dark}>
+                {dark ? <Moon size={16} /> : <Sun size={16} />} {dark ? 'Dark mode' : 'Light mode'}
+            </button>
+        </section>
+
+        <section className="settings-card">
+            <h3>Currency</h3>
+            <div className="inline">
+                <input value={currency} maxLength={4} onChange={e => setCurrency(e.target.value)} aria-label="Currency symbol" />
+                <button onClick={() => void save({ currencySymbol: currency || '$' })}>Save</button>
+            </div>
+        </section>
+
+        <section className="settings-card">
+            <h3>Categories</h3>
+            <div className="list">{settings.categories.map(v => <span key={v}>{v}</span>)}</div>
+            <div className="inline">
+                <input value={category} onChange={e => setCategory(e.target.value)} placeholder="New category" aria-label="New category" onKeyDown={e => { if (e.key === 'Enter') void addCategory() }} />
+                <button onClick={() => void addCategory()}>Add</button>
+            </div>
+        </section>
+
+        <section className="settings-card">
+            <h3>Accounts</h3>
+            <div className="list">{settings.accounts.map(v => <span key={v}>{v}</span>)}</div>
+            <div className="inline">
+                <input value={account} onChange={e => setAccount(e.target.value)} placeholder="New account" aria-label="New account" onKeyDown={e => { if (e.key === 'Enter') void addAccount() }} />
+                <button onClick={() => void addAccount()}>Add</button>
+            </div>
+        </section>
+
+        <section className="settings-card">
+            <h3>Data exchange</h3>
+            <p className="exchange-note">JSON snapshots are versioned backups. XLSX and CSV are lossy exchange formats and do not preserve full transaction metadata.</p>
+            <div className="inline data-actions">
+                <button onClick={() => void exportSnapshotFile()}><Download size={15} /> JSON snapshot</button>
+                <button onClick={() => void exportData('xlsx')}><Download size={15} /> XLSX</button>
+                <button onClick={() => void exportData('csv')}><Download size={15} /> CSV</button>
+            </div>
+            <div className="inline snapshot-import">
+                <select value={snapshotMode} onChange={e => setSnapshotMode(e.target.value === 'replace' ? 'replace' : 'merge')} aria-label="JSON snapshot import mode">
+                    <option value="merge">Merge snapshot</option>
+                    <option value="replace">Replace all data</option>
+                </select>
+                <label className="file-label">
+                    <Upload size={15} /> Import JSON snapshot
+                    <input type="file" accept=".json,application/json" onChange={e => { void importSnapshotFile(e.target.files?.[0]); e.currentTarget.value = '' }} />
+                </label>
+            </div>
+            <label className="file-label">
+                <Upload size={15} /> Import XLSX / CSV
+                <input type="file" accept=".xlsx,.xls,.csv" onChange={e => void importFile(e.target.files?.[0])} />
+            </label>
+        </section>
+
+        <section className="settings-card">
+            <h3>Google Drive</h3>
+            <div className="inline">
+                <input value={clientId} onChange={e => setClientId(e.target.value)} placeholder="OAuth Client ID" aria-label="Google OAuth client ID" />
+                <button onClick={() => void save({ googleClientId: clientId || null })}>Save</button>
+            </div>
+            <div className="inline data-actions">
+                <button onClick={() => void backup()}>{settings.driveAuthRequired ? 'Reconnect Google' : 'Backup now'}</button>
+                <button onClick={() => void restore()}>Restore</button>
+            </div>
+            <div className={`backup-status ${isBackupStale(settings.lastSyncedAt, statusTime) ? 'stale' : 'fresh'}`} role="status">
+                <strong>{isBackupStale(settings.lastSyncedAt, statusTime) ? 'STALE' : 'CURRENT'}</strong>
+                <span>Local transactions: {transactions.length}</span>
+                <span>Last successful backup: {settings.lastSyncedAt ? new Date(settings.lastSyncedAt).toLocaleString() : 'Never'}</span>
+                <span>Transactions in last backup: {settings.lastBackupCount ?? '—'}</span>
+            </div>
+            {settings.backupError && <p className="backup-error">
+                {settings.backupError === 'auth'
+                    ? 'Google authorization is required. Reconnect Google to resume backups.'
+                    : settings.backupError === 'quota'
+                        ? 'Google Drive quota or rate limit was reached. Try again later.'
+                        : settings.backupError === 'network'
+                            ? 'Google Drive could not be reached. Check your connection and retry.'
+                            : settings.backupError === 'conflict'
+                                ? 'Drive changed since the last backup. Both copies are preserved; choose which one to keep below.'
+                                : 'The Google Drive operation failed. Retry or reconnect Google.'}
+            </p>}
+            {settings.backupError === 'conflict' && <div className="backup-conflict-actions">
+                <button onClick={() => void restoreCurrentDriveCopy()}>Use Drive copy</button>
+                <button onClick={() => void keepLocalAfterConflict()}>Keep this device&apos;s copy</button>
+            </div>}
+            <div className="backup-encryption">
+                <h4>Encrypt Drive backups</h4>
+                <p className="exchange-note">New Drive snapshots use AES-GCM encryption. Older snapshots may remain plaintext until rotated out or replaced; conflict copies are retained. Local app data and manual JSON exports remain unencrypted. Keep the recovery key offline; losing it means encrypted Drive backups cannot be restored.</p>
+                {settings.driveEncryptionKey
+                    ? <p className="backup-encryption-enabled" role="status">New Drive uploads are encrypted. Tap Backup now to encrypt the current snapshot. Enter the same recovery key on each other device.</p>
+                    : pendingEncryption
+                        ? <div className="recovery-key-setup">
+                            <label htmlFor="backup-recovery-key">Save this recovery key offline before enabling encryption</label>
+                            <input id="backup-recovery-key" readOnly value={pendingEncryption.recoveryKey} onFocus={event => event.currentTarget.select()} />
+                            <div className="inline">
+                                <button onClick={() => void copyRecoveryKey()}>Copy key</button>
+                                <button onClick={() => void confirmEncryptionKeySaved()}>I saved the key — enable</button>
+                                <button onClick={() => setPendingEncryption(null)}>Cancel</button>
+                            </div>
+                        </div>
+                        : <div className="recovery-key-setup">
+                            <button onClick={() => void generateEncryptionKey()}>Generate recovery key</button>
+                            <label htmlFor="recovery-key-import">Already have a recovery key?</label>
+                            <input id="recovery-key-import" value={recoveryKeyInput} onChange={event => setRecoveryKeyInput(event.target.value)} autoComplete="off" spellCheck={false} />
+                            <button disabled={!recoveryKeyInput.trim()} onClick={() => void importRecoveryKeyToDevice()}>Use recovery key on this device</button>
+                        </div>}
+            </div>
+            {driveBackupExists === null && settings.googleClientId && <p className="exchange-note">Checking for a Drive backup…</p>}
+            {transactions.length === 0 && driveBackupExists && <p className="backup-warning">The local database is empty, but a Drive backup exists. Restore before adding data.</p>}
+        </section>
+
+        <section className="settings-card">
+            <h3>App screen lock</h3>
+            <p className="lock-disclaimer">This only gates access to the app screen. It does not encrypt local data or manual JSON exports. Drive backup encryption can be enabled separately.</p>
+            <div className="inline">
+                <input inputMode="numeric" type="password" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} placeholder="4–6 digit PIN" aria-label="PIN" />
+                <button onClick={() => void enablePin()}>Set PIN</button>
+            </div>
+            <button className="theme-button" onClick={() => void enablePasskey()}><Fingerprint size={16} /> Enable Passkey / Face ID</button>
+        </section>
+
+    </main>
+}

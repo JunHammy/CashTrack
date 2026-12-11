@@ -1,0 +1,67 @@
+CashTrack — DEPLOYMENT & iOS GUIDE
+
+LOCAL DEVELOPMENT ON WINDOWS
+1. Open PowerShell or VS Code terminal in the project folder.
+2. Run: npm.cmd install
+3. Run: npm.cmd run dev
+4. Open the Local URL printed by Vite (normally http://localhost:5173).
+5. For a standalone/Google WebAuthn test, use an HTTPS URL. localhost is accepted by browsers for some secure-context tests.
+
+PRODUCTION BUILD
+1. Run: npm.cmd run lint
+2. Run: npm.cmd run typecheck
+3. Run: npm.cmd test
+4. Run: npm.cmd run build
+5. Deploy the generated dist/ folder.
+
+The CI workflow runs those checks on pushes and pull requests. The GitHub Pages workflow is OPTIONAL and manual-only because the final host is not selected. For repository Pages, its base path defaults to /<repository-name>/. Set the repository variable VITE_BASE_PATH to / when using a custom domain. To roll back a Pages deployment, run the manual workflow against the prior release tag or commit.
+
+FREE HTTPS DEPLOYMENT
+Cloudflare Pages:
+1. Push the project to GitHub/GitLab.
+2. Create a Cloudflare Pages project and connect the repository.
+3. Build command: npm run build
+4. Output directory: dist
+5. Deploy. HTTPS is automatic.
+
+Vercel:
+1. Import the repository at vercel.com/new.
+2. Framework preset: Vite.
+3. Build command: npm run build.
+4. Output directory: dist.
+5. Deploy. HTTPS is automatic.
+
+GOOGLE DRIVE OAUTH
+1. Open console.cloud.google.com and create a project.
+2. For a new project used only by your own Google account, choose Google's Personal audience mode if available. This choice is permanent for the project and limits authorization to its creator. Choose External instead only if you intend to authorize other accounts.
+3. Enable the Google Drive API and create OAuth 2.0 credentials -> Web application.
+4. Add the deployed HTTPS origin and localhost origin to Authorized JavaScript origins.
+5. Copy the generated Client ID into CashTrack Settings -> Google Drive, then choose Backup now to authorize and create the first backup.
+6. CashTrack requests https://www.googleapis.com/auth/drive.file only. It uses Google's browser token model: access tokens are short-lived and there is no refresh token stored by CashTrack. Automatic silent authorization is best-effort; Google may require you to choose Backup now or reconnect, especially on iOS. A long-lived Google consent grant does not guarantee a long-lived access token.
+
+BACKUP AND RESTORE
+- CashTrack saves transactions locally first, then debounces automatic Drive backups on app launch and after ledger changes. Automatic backups use silent authorization; if the app is offline or authorization fails, the local data remains available and the banner shows pending/failure status. Pending backups retry when the app returns online or to the foreground.
+- The app-wide backup banner shows setup, pending, failure, conflict, stale, or last-success status and links to Settings. Settings shows the local transaction count and last successful backup time/count. Auth failures show Reconnect Google. Drive backup encryption is optional; local data and manual JSON exports remain unencrypted.
+- To encrypt Drive backups, generate a recovery key in Settings, store it offline, then enable it and choose Backup now. Enter the same key on every device before restoring encrypted snapshots. The key is stored locally as a non-extractable CryptoKey and is never uploaded. Older daily/monthly snapshots can remain plaintext until replaced or rotated out; conflict copies are retained. Losing the recovery key makes encrypted snapshots unrecoverable.
+- If Drive changed since this device's last backup, CashTrack keeps the local snapshot and a copy of the remote version as conflict files without overwriting the current Drive snapshot. Choose Use Drive copy or Keep this device's copy in Settings. This is a conservative warning, not an atomic multi-device sync lock; avoid simultaneous edits on multiple devices.
+- Drive retains the current snapshot, seven daily copies, and twelve monthly copies. Restore downloads and validates the snapshot, previews its count/date range/export time, asks for confirmation, then atomically replaces local transactions.
+
+RESTORE DRILL
+Run this only in a dedicated test install/profile after confirming a valid Drive backup exists; do not wipe the only copy of real data.
+1. Record the current local transaction count and a few representative balances.
+2. Confirm Settings shows a recent successful Drive backup and its transaction count.
+3. Clear the local test database or use a clean test profile.
+4. Open CashTrack, choose Settings -> Google Drive -> Restore, review the snapshot preview, and confirm.
+5. Verify the restored transaction count, date range, and representative balances against the pre-wipe record.
+6. Confirm the backup indicator still reflects the last successful upload; a restore alone is not a new successful upload.
+
+PINNING ON iPHONE
+1. Open the deployed HTTPS URL in Safari.
+2. Tap Share.
+3. Tap Add to Home Screen.
+4. Name it CashTrack and add it.
+5. Launch from the Home Screen. The app uses standalone display mode, safe-area inset handling, and a 180x180 Apple touch icon.
+6. When an update prompt appears, choose Reload now to activate the latest service worker; reinstalling is not normally required.
+
+SCHEMA CHANGES
+Every future IndexedDB schema change must increment the Dexie version, include an upgrade callback, and include a test that upgrades a database created at the immediately previous version. Run the full CI commands before deployment.

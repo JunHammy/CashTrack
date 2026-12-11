@@ -1,0 +1,31 @@
+CashTrack — PRODUCT REQUIREMENTS & ARCHITECTURE
+Updated: 2026-12-05
+
+PRODUCT
+Offline-first, mobile-first personal cash-flow PWA for iPhone standalone use. Default dark theme, 3-tab navigation, local IndexedDB primary store, optional screen lock, spreadsheet exchange, and optional Google Drive recovery backups. There is no application backend; a verified Drive snapshot is an off-device recovery copy if local browser storage is lost.
+
+CORE MODEL
+transactions: explicit id, local calendar date YYYY-MM-DD, time HH:mm, type out|in|transfer, positive integer amountMinor (cents), category, account, toAccount, note, tags, createdAt, updatedAt.
+settings id=default: currencySymbol $, two decimal places, categories, accounts, integer quickAmountsMinor, privacyBlur, screen-lock settings, optional GIS client ID, last successful backup timestamp and transaction count, and visible Drive failure state.
+Transfers never contribute to income, expense, category expense breakdown, or monthly expense totals.
+
+SNAPSHOTS AND BACKUPS
+JSON snapshots use { schemaVersion: 1, exportedAt, app: "CashTrack", transactionCount, currency?, transactions, settings? }. Transactions retain IDs and timestamps; amounts stay in integer minor units. Validation checks the version, required types, real dates, integer amounts, and declared count before any writes.
+Merge upserts by ID and only replaces a record when its updatedAt is newer. Replace runs in one Dexie transaction and rolls back on failure. XLSX/CSV are explicitly lossy exchange formats; imports validate every row and report rejected-row reasons before writing.
+Drive keeps one current ledgerflow_backup.json, seven daily JSON copies, and twelve monthly JSON copies. Writes are verified before lastSyncedAt and lastBackupCount change. The app debounces a silent Drive backup after ledger changes when it has a client ID; if offline or authorization fails, local writes remain available and the app shows pending/failure status and retries on reconnect or foreground. A remote modification since the last successful upload is preserved alongside a per-device local conflict snapshot, and requires an explicit choice before replacing the current copy. Conflict copies are excluded from normal restore selection and retained separately from daily/monthly rotation. Drive snapshots may be encrypted with AES-GCM using a generated recovery key stored locally as a non-extractable CryptoKey; the user must save the recovery key offline and import it on other devices. Encryption covers Drive snapshot contents only, not IndexedDB or manual exports; existing plaintext snapshots remain until replaced or rotated out. Status becomes STALE after seven days. The app does not overwrite a remote backup with an empty local database.
+
+SECURITY AND RECOVERY
+The PIN/passkey is an app screen lock, not encryption. IndexedDB and manual JSON exports are plaintext. Optional Drive encryption uses AES-GCM; its recovery key is not included in snapshots. PIN verification uses a random salt and PBKDF2-HMAC-SHA-256; Drive access is limited to the user-provided OAuth client and drive.file scope. Snapshots must be validated and previewed before restore; replace is atomic.
+Request persistent browser storage where supported, but do not treat it as a substitute for verified off-device backups.
+
+STACK
+Vite, React, strict TypeScript, Tailwind CSS, Dexie/dexie-react-hooks, vite-plugin-pwa/Workbox, xlsx, lucide-react.
+
+FOLDER MAP
+src/core/ contains framework-free domain, integer money, snapshot codec, backup policy, totals, and undo-stack logic. src/db/ contains Dexie schema and thin snapshot/undo adapters. src/services/ contains spreadsheet, GIS auth, Drive transport/use cases, and security adapters. UI lives in src/pages/, src/components/, src/hooks/, and src/App.tsx.
+
+KEY DECISIONS
+Privacy masking is a settings-backed global preference. Undo uses operation-specific inverse actions in a bounded LIFO stack, with a 4-second window per action. The service worker precaches app assets and presents an update prompt. Google Identity Services uses short-lived access tokens and does not provide a refresh token in this app; silent reauthorization is best-effort and may require a user gesture.
+
+SCHEMA CHANGE CONVENTION
+For every future Dexie schema change, increment the schema version, provide an upgrade callback, and add a test that opens a database created at the immediately previous version. Never clear or replace user data before validated replacement data is ready. The development-only v10-to-v11 reset, v11-to-v12 backup-status upgrade, and v12-to-v13 encrypted-backup/conflict metadata upgrade are covered by upgrade tests.

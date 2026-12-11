@@ -1,0 +1,29 @@
+CashTrack — SCRUM BACKLOG
+
+SPRINT 1 — SCAFFOLD, PWA CONFIG, DEXIE DB
+[x] S1.1 Initialize Vite React TypeScript app and Tailwind.
+Acceptance: npm install succeeds; strict TypeScript and app entry exist.
+Files: package.json, vite.config.ts, tsconfig*.json, src/main.tsx, src/App.tsx
+[x] S1.2 Configure offline PWA shell, manifest, icons, and safe areas.
+Acceptance: service worker generation, standalone manifest, viewport-fit and env(safe-area) are present.
+Files: vite.config.ts, public/*, index.html, src/index.css
+[x] S1.3 Implement Dexie schema and seeded default settings.
+Acceptance: transactions/settings tables compile and defaults seed automatically.
+Files: src/db/db.ts
+
+SPRINT 2 — QUICK ADD, HISTORY, INSIGHTS, QOL
+[x] S2.1 Build 3-tab responsive shell and theme/privacy controls.
+[x] S2.2 Implement Quick Add, chips, repeat, notes/tags, and undo.
+[x] S2.3 Implement History grouped ledger, filters, search, summaries, edit/delete.
+[x] S2.4 Add empty/offline states and mobile polish.
+
+SPRINT 3 — EXCEL, GOOGLE DRIVE, SECURITY
+[x] S3.1 Implement Excel/CSV import preview and export.
+[x] S3.2 Implement Google Identity Services Drive backup/restore.
+[x] S3.3 Implement PIN and WebAuthn lock/startup/background behavior.
+[x] S3.4 Implement settings customization.
+
+SPRINT 4 — POLISH, TESTING, DEPLOYMENT
+[x] S4.1 Edge-case validation and accessibility pass.
+[x] S4.2 Production build and PWA verification.
+[x] S4.3 Write deployment and iPhone guide.

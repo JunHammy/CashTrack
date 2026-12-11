@@ -1,0 +1,49 @@
+CashTrack — DEV LOG
+
+2026-12-05
+- Project documentation initialized before application code.
+- Workspace confirmed empty.
+- Starting Sprint 1; exact next step: scaffold Vite app and install required dependencies.
+
+2026-12-05 — Sprint 1 complete
+- Vite React/TypeScript, Tailwind, Dexie, PWA dependencies, manifest, standalone metadata, icons, and database schema implemented.
+- Production build passed with PWA precache assets generated.
+- Known edge: VS Code PowerShell may block npm.ps1; use npm.cmd or the node npm-cli.js.
+
+2026-12-05 — Sprint 2 complete
+- Added bottom navigation, privacy masking, dark/light themes, Quick Add, repeat transactions, 4-second undo, grouped history, search/filter totals, category breakdown, edit/delete modal, and customization shell.
+- Production build passed after strict undo callback fixes.
+
+2026-12-05 — Sprint 3 complete
+- Added XLSX/CSV export/import, Google Drive OAuth/backup/restore services, salted PIN hashing, Passkey/WebAuthn setup, startup lock, and visibility background lock.
+- Production build passed.
+- Known edge: Google Drive requires a valid deployed OAuth origin and the GIS script loaded from HTTPS; WebAuthn is only available in secure contexts.
+
+2026-12-05 — Sprint 4 complete
+- Added lock-safe-area/mobile styles and final production guide.
+- Exact next step: run npm.cmd run dev, test in an iPhone HTTPS/PWA context, and add/remove categories or accounts as needed.
+
+2026-12-05 — Interface improvement pass
+- New token system (light + dark) in src/styles/base.css, imported by src/index.css; the old
+  unused Vite starter styles and assets were removed.
+- Rebuilt the shared component styles: sticky translucent top bar, segmented type switch,
+  amount card with tabular figures, pill chips, quiet cards, floating action bar on desktop,
+  bottom sheet edit dialog, undo toast that names the action.
+- Quick Add: Enter to save, focus returns to the amount after saving, "Saved" confirmation,
+  repeat button, suggestions only while typing.
+- History: range pills (this month / 7 / 30 / all), 3-column summary with net coloured by sign,
+  category breakdown with amounts, entry rows show category, account and time.
+- Settings: grouped cards, icon buttons for export/import, passkey button.
+- Verified with headless Chrome screenshots at 390x844 and 1440x900, light and dark:
+  no console or page errors. Screenshots in docs/screenshots.
+- Known edge: the desktop action bar floats over list rows while scrolling (z-index lowered so
+  the toast stays on top).
+
+2026-12-06 — Reliability and recovery overhaul
+- Replaced floating-point amounts with integer minor units; added money, transfer-total, snapshot, backup-policy, and undo tests.
+- Added versioned JSON snapshot validation, idempotent merge, atomic replace/restore, and row-level spreadsheet rejection reporting.
+- Split Google GIS auth and Drive transport, verify successful writes, add single-flight backups, safe retention, backup status, and reconnect UI.
+- Added persistent-storage request, truthful screen-lock text, random-salt PBKDF2 PIN hashing, an update prompt, and a 180x180 Apple touch icon.
+- Added CI and an optional manual GitHub Pages deployment workflow.
+- IndexedDB v10-to-v11 upgrade clears approved development test data; v11-to-v12 upgrade preserves transactions and adds backup-status defaults. Upgrade tests cover both.
+- IndexedDB is the active local data store; verified Drive JSON snapshots are optional off-device recovery copies.
