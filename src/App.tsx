@@ -25,7 +25,7 @@ const TABS: { id: Tab; label: string; icon: typeof PlusCircle }[] = [
 export default function App() {
   const { transactions, settings } = useLedger()
   const [tab, setTab] = useState<Tab>('add')
-  const [dark, setDark] = useState(() => localStorage.getItem('ledgerflow-theme') === 'dark')
+  const [dark, setDark] = useState(() => localStorage.getItem('cashtrack-theme') !== 'light')
   const [unlocked, setUnlocked] = useState(false)
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [undoBusy, setUndoBusy] = useState(false)
@@ -49,7 +49,7 @@ export default function App() {
   }, [settings])
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    localStorage.setItem('ledgerflow-theme', dark ? 'dark' : 'light')
+    localStorage.setItem('cashtrack-theme', dark ? 'dark' : 'light')
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#070910' : '#f4f5f8')
   }, [dark])
   useEffect(() => {
