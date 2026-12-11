@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Download, Fingerprint, Moon, Sun, Upload } from 'lucide-react'
+import { Check, Download, Fingerprint, Moon, Pencil, Sun, Trash2, Upload, X } from 'lucide-react'
 import { db, type Settings as SettingsType } from '../db/db'
+import {
+    addSettingsOption,
+    hasDuplicateOptionName,
+    normalizeOptionName,
+    removeSettingsOption,
+    renameSettingsOption,
+    restoreSettingsOption,
+} from '../db/settingsOptions'
 import { useLedger } from '../hooks/useLedger'
 import {
     authorizeDrive,
@@ -34,6 +42,8 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
     const [currency, setCurrency] = useState(settings.currencySymbol)
     const [category, setCategory] = useState('')
     const [account, setAccount] = useState('')
+    const [editingCategory, setEditingCategory] = useState<{ name: string; value: string } | null>(null)
+    const [editingAccount, setEditingAccount] = useState<{ name: string; value: string } | null>(null)
     const [clientId, setClientId] = useState(settings.googleClientId ?? '')
     const [pin, setPin] = useState('')
     const [snapshotMode, setSnapshotMode] = useState<ImportMode>('merge')
@@ -45,6 +55,7 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
     }))
     const driveBackupExists = driveBackupState.clientId === settings.googleClientId ? driveBackupState.exists : null
     const [statusTime, setStatusTime] = useState(INITIAL_STATUS_TIME)
+    const editableCategories = settings.categories.filter(value => value.toLocaleLowerCase() !== 'income')
     const save = async (patch: Partial<SettingsType>) => db.settings.update('default', patch)
     useEffect(() => {
         let active = true
@@ -61,8 +72,90 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
         const timer = window.setInterval(() => setStatusTime(Date.now()), 60_000)
         return () => window.clearInterval(timer)
     }, [])
-    const addCategory = async () => { const v = category.trim(); if (v && !settings.categories.includes(v)) { await save({ categories: [...settings.categories, v] }); setCategory('') } }
-    const addAccount = async () => { const v = account.trim(); if (v && !settings.accounts.includes(v)) { await save({ accounts: [...settings.accounts, v] }); setAccount('') } }
+    const optionError = (action: string, error: unknown) => {
+        console.error(`${action} failed`, error)
+        onToast(`Could not ${action.toLowerCase()}`)
+    }
+    const addCategory = async () => {
+        const name = normalizeOptionName(category)
+        if (!name) { onToast('Enter a category name'); return }
+        if (name.toLocaleLowerCase() === 'income') { onToast('Income is a built-in transaction type'); return }
+        if (hasDuplicateOptionName(settings.categories, name)) { onToast('That category already exists'); return }
+        try {
+            await addSettingsOption('categories', name)
+            setCategory('')
+            onUndo(() => removeSettingsOption('categories', name), `Added category: ${name}`, 'add')
+        } catch (error) {
+            optionError('Add category', error)
+        }
+    }
+    const addAccount = async () => {
+        const name = normalizeOptionName(account)
+        if (!name) { onToast('Enter an account name'); return }
+        if (hasDuplicateOptionName(settings.accounts, name)) { onToast('That account already exists'); return }
+        try {
+            await addSettingsOption('accounts', name)
+            setAccount('')
+            onUndo(() => removeSettingsOption('accounts', name), `Added account: ${name}`, 'add')
+        } catch (error) {
+            optionError('Add account', error)
+        }
+    }
+    const renameCategory = async (oldName: string, rawName: string) => {
+        const name = normalizeOptionName(rawName)
+        if (!name) { onToast('Enter a category name'); return }
+        if (name.toLocaleLowerCase() === 'income') { onToast('Income is a built-in transaction type'); return }
+        if (hasDuplicateOptionName(settings.categories, name, oldName)) { onToast('That category already exists'); return }
+        try {
+            await renameSettingsOption('categories', oldName, name)
+            setEditingCategory(null)
+            onUndo(() => renameSettingsOption('categories', name, oldName), `Renamed category: ${name}`, 'edit')
+        } catch (error) {
+            optionError('Rename category', error)
+        }
+    }
+    const renameAccount = async (oldName: string, rawName: string) => {
+        const name = normalizeOptionName(rawName)
+        if (!name) { onToast('Enter an account name'); return }
+        if (hasDuplicateOptionName(settings.accounts, name, oldName)) { onToast('That account already exists'); return }
+        try {
+            await renameSettingsOption('accounts', oldName, name)
+            setEditingAccount(null)
+            onUndo(() => renameSettingsOption('accounts', name, oldName), `Renamed account: ${name}`, 'edit')
+        } catch (error) {
+            optionError('Rename account', error)
+        }
+    }
+    const removeCategory = async (name: string) => {
+        const index = settings.categories.indexOf(name)
+        try {
+            await removeSettingsOption('categories', name)
+            onUndo(() => restoreSettingsOption('categories', name, index), `Removed category: ${name}`, 'delete')
+        } catch (error) {
+            optionError('Remove category', error)
+        }
+    }
+    const removeAccount = async (name: string) => {
+        const index = settings.accounts.indexOf(name)
+        try {
+            await removeSettingsOption('accounts', name)
+            onUndo(() => restoreSettingsOption('accounts', name, index), `Removed account: ${name}`, 'delete')
+        } catch (error) {
+            optionError('Remove account', error)
+        }
+    }
+    const saveCurrency = async () => {
+        const symbol = currency.trim()
+        if (!symbol) { onToast('Enter a currency symbol'); return }
+        try {
+            await save({ currencySymbol: symbol })
+            setCurrency(symbol)
+            onToast('Currency display updated')
+        } catch (error) {
+            console.error('Currency update failed', error)
+            onToast('Could not update currency display')
+        }
+    }
     const importFile = async (file?: File) => {
         if (!file) return
         try {
@@ -280,15 +373,32 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
 
         <section className="settings-card">
             <h3>Currency</h3>
+            <p className="settings-help">Display symbol only; transactions are not converted and amounts use two decimal places.</p>
             <div className="inline">
-                <input value={currency} maxLength={4} onChange={e => setCurrency(e.target.value)} aria-label="Currency symbol" />
-                <button onClick={() => void save({ currencySymbol: currency || '$' })}>Save</button>
+                <input value={currency} maxLength={4} onChange={e => setCurrency(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void saveCurrency() }} aria-label="Currency display symbol" />
+                <button onClick={() => void saveCurrency()}>Save</button>
             </div>
         </section>
 
         <section className="settings-card">
-            <h3>Categories</h3>
-            <div className="list">{settings.categories.map(v => <span key={v}>{v}</span>)}</div>
+            <h3>Expense categories</h3>
+            <p className="settings-help">Income is built in. Renaming updates past entries; removing a category keeps its history.</p>
+            <div className="settings-options" aria-label="Expense categories">
+                {editableCategories.length === 0 && <p className="settings-empty">No categories yet. Add one to start tracking expenses.</p>}
+                {editableCategories.map(name => <div className="settings-option" key={name}>
+                    {editingCategory?.name === name ? <form className="settings-option-edit" onSubmit={event => { event.preventDefault(); void renameCategory(name, editingCategory.value) }}>
+                        <input autoFocus value={editingCategory.value} onChange={event => setEditingCategory({ name, value: event.target.value })} aria-label={`Rename ${name} category`} />
+                        <button type="submit" className="option-action" disabled={!editingCategory.value.trim()} aria-label={`Save ${name} category name`}><Check size={15} /></button>
+                        <button type="button" className="option-action" onClick={() => setEditingCategory(null)} aria-label="Cancel category rename"><X size={15} /></button>
+                    </form> : <>
+                        <span>{name}</span>
+                        <div className="settings-option-actions">
+                            <button type="button" className="option-action" onClick={() => setEditingCategory({ name, value: name })} aria-label={`Rename ${name} category`}><Pencil size={15} /></button>
+                            <button type="button" className="option-action danger" onClick={() => void removeCategory(name)} aria-label={`Remove ${name} category`}><Trash2 size={15} /></button>
+                        </div>
+                    </>}
+                </div>)}
+            </div>
             <div className="inline">
                 <input value={category} onChange={e => setCategory(e.target.value)} placeholder="New category" aria-label="New category" onKeyDown={e => { if (e.key === 'Enter') void addCategory() }} />
                 <button onClick={() => void addCategory()}>Add</button>
@@ -297,7 +407,23 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
 
         <section className="settings-card">
             <h3>Accounts</h3>
-            <div className="list">{settings.accounts.map(v => <span key={v}>{v}</span>)}</div>
+            <p className="settings-help">Renaming updates past entries; removing an account only removes it from future choices.</p>
+            <div className="settings-options" aria-label="Accounts">
+                {settings.accounts.length === 0 && <p className="settings-empty">No accounts yet. Add one before saving transactions.</p>}
+                {settings.accounts.map(name => <div className="settings-option" key={name}>
+                    {editingAccount?.name === name ? <form className="settings-option-edit" onSubmit={event => { event.preventDefault(); void renameAccount(name, editingAccount.value) }}>
+                        <input autoFocus value={editingAccount.value} onChange={event => setEditingAccount({ name, value: event.target.value })} aria-label={`Rename ${name} account`} />
+                        <button type="submit" className="option-action" disabled={!editingAccount.value.trim()} aria-label={`Save ${name} account name`}><Check size={15} /></button>
+                        <button type="button" className="option-action" onClick={() => setEditingAccount(null)} aria-label="Cancel account rename"><X size={15} /></button>
+                    </form> : <>
+                        <span>{name}</span>
+                        <div className="settings-option-actions">
+                            <button type="button" className="option-action" onClick={() => setEditingAccount({ name, value: name })} aria-label={`Rename ${name} account`}><Pencil size={15} /></button>
+                            <button type="button" className="option-action danger" onClick={() => void removeAccount(name)} aria-label={`Remove ${name} account`}><Trash2 size={15} /></button>
+                        </div>
+                    </>}
+                </div>)}
+            </div>
             <div className="inline">
                 <input value={account} onChange={e => setAccount(e.target.value)} placeholder="New account" aria-label="New account" onKeyDown={e => { if (e.key === 'Enter') void addAccount() }} />
                 <button onClick={() => void addAccount()}>Add</button>

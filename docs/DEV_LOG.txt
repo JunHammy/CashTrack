@@ -43,6 +43,12 @@ CashTrack — DEV LOG
 - Replaced floating-point amounts with integer minor units; added money, transfer-total, snapshot, backup-policy, and undo tests.
 - Added versioned JSON snapshot validation, idempotent merge, atomic replace/restore, and row-level spreadsheet rejection reporting.
 - Split Google GIS auth and Drive transport, verify successful writes, add single-flight backups, safe retention, backup status, and reconnect UI.
+
+2026-12-11 — Quality-of-life pass
+- New profiles start without preset categories or accounts; Quick Add guides setup and prevents invalid entries until configured.
+- Categories and accounts can be added, renamed, and removed with undo feedback. Renames update historical entries; removals preserve their history.
+- History editing now supports categories and transfer destinations, and database failures surface through feedback.
+- Currency remains a simple display symbol, with explicit notice that there is no conversion and amounts use two decimal places.
 - Added persistent-storage request, truthful screen-lock text, random-salt PBKDF2 PIN hashing, an update prompt, and a 180x180 Apple touch icon.
 - Added CI and an optional manual GitHub Pages deployment workflow.
 - IndexedDB v10-to-v11 upgrade clears approved development test data; v11-to-v12 upgrade preserves transactions and adds backup-status defaults. Upgrade tests cover both.

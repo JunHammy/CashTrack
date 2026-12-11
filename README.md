@@ -5,6 +5,7 @@ CashTrack is an offline-first, single-user personal expense and cash-flow tracke
 ## Features
 
 - Record income, expenses, and transfers using integer minor-unit amounts.
+- Customize expense categories and accounts; new profiles start with empty lists.
 - Search and filter transaction history, review totals, and undo recent changes.
 - Work offline after the app has loaded; install it from Safari on iPhone.
 - Export and import versioned JSON snapshots, spreadsheets, and CSV.

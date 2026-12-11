@@ -12,12 +12,13 @@ interface Props {
     settings: Settings
     privacyBlur: boolean
     onUndo: (action: () => Promise<void>, label: string, operation: UndoOperation) => void
+    onToast: (message: string) => void
 }
 
 const RANGES = [['month', 'This month'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']] as const
 const KINDS = ['All', 'Out', 'In', 'Transfer'] as const
 
-export default function History({ transactions, settings, privacyBlur, onUndo }: Props) {
+export default function History({ transactions, settings, privacyBlur, onUndo, onToast }: Props) {
     const [month, setMonth] = useState(todayKey().slice(0, 7))
     const [range, setRange] = useState<'month' | '7d' | '30d' | 'all'>('month')
     const [query, setQuery] = useState('')
@@ -61,17 +62,32 @@ export default function History({ transactions, settings, privacyBlur, onUndo }:
         const amountMinor = parseMoney(editAmount)
         if (amountMinor === null) return
         const old = transactions.find(t => t.id === edit.id)
-        await db.transactions.put({ ...edit, amountMinor, updatedAt: Date.now() })
-        setEdit(null)
-        if (old) onUndo(undoEditedTransaction(old), 'Transaction updated', 'edit')
+        try {
+            await db.transactions.put({ ...edit, amountMinor, updatedAt: Date.now() })
+            setEdit(null)
+            if (old) onUndo(undoEditedTransaction(old), 'Transaction updated', 'edit')
+        } catch (error) {
+            console.error('Transaction update failed', error)
+            onToast('Could not update transaction')
+        }
     }
     const remove = async () => {
         if (!edit) return
         const old = { ...edit }
-        await db.transactions.delete(edit.id)
-        setEdit(null)
-        onUndo(undoDeletedTransaction(old), 'Transaction deleted', 'delete')
+        try {
+            await db.transactions.delete(edit.id)
+            setEdit(null)
+            onUndo(undoDeletedTransaction(old), 'Transaction deleted', 'delete')
+        } catch (error) {
+            console.error('Transaction delete failed', error)
+            onToast('Could not delete transaction')
+        }
     }
+    const editableCategories = settings.categories.filter(category => category.toLocaleLowerCase() !== 'income')
+    const canSaveEdit = edit !== null
+        && parseMoney(editAmount) !== null
+        && Boolean(edit.account)
+        && (edit.type !== 'transfer' || (Boolean(edit.toAccount) && edit.account !== edit.toAccount))
 
     return <main className="page history-page">
         <header className="page-heading"><div><span className="eyebrow">OVERVIEW</span><h1>Transactions</h1></div></header>
@@ -151,18 +167,32 @@ export default function History({ transactions, settings, privacyBlur, onUndo }:
                 <label>Note
                     <input value={edit.note} onChange={e => setEdit({ ...edit, note: e.target.value })} />
                 </label>
+                {edit.type === 'out' && <label>Category
+                    <select value={edit.category} onChange={e => setEdit({ ...edit, category: e.target.value })}>
+                        {!editableCategories.includes(edit.category) && <option value={edit.category}>{edit.category} (historical)</option>}
+                        {editableCategories.map(category => <option key={category} value={category}>{category}</option>)}
+                    </select>
+                </label>}
                 <label>Date
                     <input type="date" value={edit.date} onChange={e => setEdit({ ...edit, date: e.target.value })} />
                 </label>
                 <label>Account
                     <select value={edit.account} onChange={e => setEdit({ ...edit, account: e.target.value })}>
+                        {!settings.accounts.includes(edit.account) && <option value={edit.account}>{edit.account} (historical)</option>}
                         {settings.accounts.map(a => <option key={a}>{a}</option>)}
                     </select>
                 </label>
+                {edit.type === 'transfer' && <label>To account
+                    <select value={edit.toAccount ?? ''} onChange={e => setEdit({ ...edit, toAccount: e.target.value || null })}>
+                        {edit.toAccount && !settings.accounts.includes(edit.toAccount) && <option value={edit.toAccount}>{edit.toAccount} (historical)</option>}
+                        <option value="" disabled>Choose an account</option>
+                        {settings.accounts.map(a => <option key={a}>{a}</option>)}
+                    </select>
+                </label>}
                 <div className="modal-actions">
                     <button className="danger" onClick={() => void remove()}><Trash2 size={16} />Delete</button>
                     <button onClick={() => setEdit(null)}>Cancel</button>
-                    <button className="primary" disabled={parseMoney(editAmount) === null} onClick={() => void saveEdit()}>Save</button>
+                    <button className="primary" disabled={!canSaveEdit} onClick={() => void saveEdit()}>Save</button>
                 </div>
             </div>
         </div>}

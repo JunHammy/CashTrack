@@ -11,6 +11,8 @@ interface Props {
     settings: Settings
     privacyBlur: boolean
     onUndo: (action: () => Promise<void>, label: string, operation: UndoOperation) => void
+    onToast: (message: string) => void
+    onOpenSettings: () => void
 }
 
 const TYPES: { id: TransactionType; label: string }[] = [
@@ -19,12 +21,12 @@ const TYPES: { id: TransactionType; label: string }[] = [
     { id: 'transfer', label: 'Transfer' },
 ]
 
-export default function QuickAdd({ transactions, settings, privacyBlur, onUndo }: Props) {
+export default function QuickAdd({ transactions, settings, privacyBlur, onUndo, onToast, onOpenSettings }: Props) {
     const [type, setType] = useState<TransactionType>('out')
     const [amount, setAmount] = useState('')
-    const [category, setCategory] = useState(settings.categories[0])
-    const [account, setAccount] = useState(settings.accounts[0])
-    const [toAccount, setToAccount] = useState(settings.accounts[1] ?? settings.accounts[0])
+    const [category, setCategory] = useState(settings.categories.find(value => value.toLocaleLowerCase() !== 'income') ?? '')
+    const [account, setAccount] = useState(settings.accounts[0] ?? '')
+    const [toAccount, setToAccount] = useState(settings.accounts[1] ?? '')
     const [note, setNote] = useState('')
     const [date, setDate] = useState(todayKey())
     const [justSaved, setJustSaved] = useState(false)
@@ -32,6 +34,10 @@ export default function QuickAdd({ transactions, settings, privacyBlur, onUndo }
     const today = useMemo(() => todayKey(), [])
     const yesterday = useMemo(() => todayKey(new Date(new Date(`${today}T12:00:00`).getTime() - 86400000)), [today])
     const value = parseMoney(amount)
+    const expenseCategories = settings.categories.filter(item => item.toLocaleLowerCase() !== 'income')
+    const hasValidSetup = settings.accounts.includes(account)
+        && (type !== 'out' || expenseCategories.includes(category))
+        && (type !== 'transfer' || (settings.accounts.length > 1 && settings.accounts.includes(toAccount) && account !== toAccount))
     const canAddQuickAmount = (quickAmountMinor: number) => Number.isSafeInteger((value ?? 0) + quickAmountMinor)
 
     useEffect(() => {
@@ -43,16 +49,33 @@ export default function QuickAdd({ transactions, settings, privacyBlur, onUndo }
     const save = async (source?: Transaction) => {
         const amountMinor = source ? source.amountMinor : value
         if (amountMinor === null) return
+        if (!source && !settings.accounts.includes(account)) {
+            onToast('Add an account in Settings before saving a transaction')
+            return
+        }
+        if (!source && type === 'out' && !expenseCategories.includes(category)) {
+            onToast('Add an expense category in Settings before saving')
+            return
+        }
+        if (!source && type === 'transfer' && (settings.accounts.length < 2 || !settings.accounts.includes(toAccount) || account === toAccount)) {
+            onToast('A transfer needs two different accounts')
+            return
+        }
         const now = Date.now()
         const transaction: Transaction = source ? { ...source, id: createId(), date: todayKey(), time: new Date().toTimeString().slice(0, 5), createdAt: now, updatedAt: now } : {
             id: createId(), date, time: new Date().toTimeString().slice(0, 5), type, amountMinor,
-            category: type === 'in' ? 'Income' : category, account, toAccount: type === 'transfer' ? toAccount : null,
+            category: type === 'in' ? 'Income' : type === 'transfer' ? 'Transfer' : category, account, toAccount: type === 'transfer' ? toAccount : null,
             note: note.trim(), tags: [], createdAt: now, updatedAt: now,
         }
-        await db.transactions.put(transaction)
-        setAmount(''); setNote('')
-        setJustSaved(true)
-        onUndo(undoAddedTransaction(transaction.id), source ? 'Entry repeated' : 'Transaction saved', 'add')
+        try {
+            await db.transactions.put(transaction)
+            setAmount(''); setNote('')
+            setJustSaved(true)
+            onUndo(undoAddedTransaction(transaction.id), source ? 'Entry repeated' : 'Transaction saved', 'add')
+        } catch (error) {
+            console.error('Transaction save failed', error)
+            onToast('Could not save transaction')
+        }
     }
 
     const suggestions = Array.from(new Set(transactions.map(t => t.note).filter(Boolean)))
@@ -105,27 +128,40 @@ export default function QuickAdd({ transactions, settings, privacyBlur, onUndo }
             <section className="chip-section">
                 <p>From → To</p>
                 <div className="transfer-row">
-                    <select value={account} onChange={e => setAccount(e.target.value)} aria-label="From account">
+                    <select value={account} onChange={e => setAccount(e.target.value)} aria-label="From account" disabled={settings.accounts.length === 0}>
                         {settings.accounts.map(a => <option key={a}>{a}</option>)}
                     </select>
                     <span aria-hidden="true">→</span>
-                    <select value={toAccount} onChange={e => setToAccount(e.target.value)} aria-label="To account">
+                    <select value={toAccount} onChange={e => setToAccount(e.target.value)} aria-label="To account" disabled={settings.accounts.length < 2}>
                         {settings.accounts.map(a => <option key={a}>{a}</option>)}
                     </select>
                 </div>
+                {settings.accounts.length < 2 && <div className="setup-note">
+                    <div><strong>Transfers need two accounts</strong><span>Add another account to move money between accounts.</span></div>
+                    <button onClick={onOpenSettings}>Open Settings</button>
+                </div>}
+                {settings.accounts.length > 1 && account === toAccount && <small className="setup-warning">Choose two different accounts.</small>}
             </section>
         </> : <>
             {type === 'out' && <section className="chip-section">
                 <p>Category</p>
                 <div className="chip-grid">
-                    {settings.categories.filter(c => c !== 'Income').map(c => <button key={c} className={`chip ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c}</button>)}
+                    {expenseCategories.map(c => <button key={c} className={`chip ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c}</button>)}
                 </div>
+                {expenseCategories.length === 0 && <div className="setup-note">
+                    <div><strong>No expense categories yet</strong><span>Add a category before saving an expense.</span></div>
+                    <button onClick={onOpenSettings}>Set up categories</button>
+                </div>}
             </section>}
             <section className="chip-section">
                 <p>Account</p>
                 <div className="chip-grid">
                     {settings.accounts.map(a => <button key={a} className={`chip ${account === a ? 'active' : ''}`} onClick={() => setAccount(a)}>{a}</button>)}
                 </div>
+                {settings.accounts.length === 0 && <div className="setup-note">
+                    <div><strong>No accounts yet</strong><span>Add an account before saving a transaction.</span></div>
+                    <button onClick={onOpenSettings}>Set up accounts</button>
+                </div>}
             </section>
         </>}
 
@@ -142,7 +178,7 @@ export default function QuickAdd({ transactions, settings, privacyBlur, onUndo }
             <input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="Date" />
         </section>
 
-        <button className="save-button" disabled={value === null} onClick={() => void save()}>
+        <button className="save-button" disabled={value === null || !hasValidSetup} onClick={() => void save()}>
             {justSaved ? <><Check size={17} /> Saved</> : saveLabel}
         </button>
 

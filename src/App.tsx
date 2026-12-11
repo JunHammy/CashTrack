@@ -210,8 +210,8 @@ export default function App() {
       <span>{backupHealthText}</span>
       <span className="backup-health-action">Settings</span>
     </button>
-    {tab === 'add' && <QuickAdd transactions={transactions} settings={settings} privacyBlur={settings.privacyBlur} onUndo={offerUndo} />}
-    {tab === 'history' && <History transactions={transactions} settings={settings} privacyBlur={settings.privacyBlur} onUndo={offerUndo} />}
+    {tab === 'add' && <QuickAdd transactions={transactions} settings={settings} privacyBlur={settings.privacyBlur} onUndo={offerUndo} onToast={showToast} onOpenSettings={() => setTab('settings')} />}
+    {tab === 'history' && <History transactions={transactions} settings={settings} privacyBlur={settings.privacyBlur} onUndo={offerUndo} onToast={showToast} />}
     {tab === 'settings' && <Settings settings={settings} dark={dark} onDark={setDark} onToast={showToast} onUndo={offerUndo} />}
     <nav className="bottom-nav" aria-label="Main">
       {TABS.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined}>

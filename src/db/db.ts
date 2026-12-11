@@ -46,8 +46,8 @@ export const db = new LedgerFlowDB()
 export const DEFAULT_SETTINGS: Settings = {
   id: 'default',
   currencySymbol: '$',
-  categories: ['Food', 'Transport', 'Bills', 'Shopping', 'Entertainment', 'Health', 'Income', 'Other'],
-  accounts: ['Cash', 'Card', 'Bank', 'E-Wallet'],
+  categories: [],
+  accounts: [],
   quickAmountsMinor: [500, 1000, 2000, 5000],
   privacyBlur: false,
   lockEnabled: false,

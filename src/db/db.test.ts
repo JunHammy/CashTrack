@@ -43,6 +43,8 @@ describe('database schema upgrade', () => {
 
     const settings = await ensureSettings()
     expect(settings.quickAmountsMinor).toEqual([500, 1000, 2000, 5000])
+    expect(settings.categories).toEqual([])
+    expect(settings.accounts).toEqual([])
   })
 
   it('adds backup status defaults when upgrading version 11 without losing transactions', async () => {

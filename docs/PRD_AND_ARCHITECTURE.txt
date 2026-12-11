@@ -6,7 +6,7 @@ Offline-first, mobile-first personal cash-flow PWA for iPhone standalone use. De
 
 CORE MODEL
 transactions: explicit id, local calendar date YYYY-MM-DD, time HH:mm, type out|in|transfer, positive integer amountMinor (cents), category, account, toAccount, note, tags, createdAt, updatedAt.
-settings id=default: currencySymbol $, two decimal places, categories, accounts, integer quickAmountsMinor, privacyBlur, screen-lock settings, optional GIS client ID, last successful backup timestamp and transaction count, and visible Drive failure state.
+settings id=default: editable currency display symbol (no conversion; amounts use two decimal places), empty user-defined categories and accounts for new profiles, integer quickAmountsMinor, privacyBlur, screen-lock settings, optional GIS client ID, last successful backup timestamp and transaction count, and visible Drive failure state. Income and transfers use built-in labels. Renaming a category/account updates existing transactions; removing one only removes it from future choices and preserves history.
 Transfers never contribute to income, expense, category expense breakdown, or monthly expense totals.
 
 SNAPSHOTS AND BACKUPS
