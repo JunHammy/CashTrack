@@ -1950,7 +1950,6 @@ select,
     height: 34px;
 }
 
-/* breakdown rows: category name never wraps under the figure */
 .breakdown > div > div:first-child span {
     flex: 1 1 auto;
     min-width: 0;
@@ -1962,6 +1961,18 @@ select,
 .breakdown > div > div:first-child b {
     flex: none;
     white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+    .breakdown > div > div:first-child {
+        align-items: flex-start;
+    }
+    .breakdown > div > div:first-child span {
+        overflow: visible;
+        overflow-wrap: anywhere;
+        text-overflow: clip;
+        white-space: normal;
+    }
 }
 
 /* the floating action bar must not sit on top of page content */

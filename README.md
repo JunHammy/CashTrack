@@ -14,7 +14,7 @@ CashTrack is an offline-first, single-user personal expense and cash-flow tracke
 
 ## Data and privacy
 
-There is no CashTrack application backend. Transactions are stored locally in IndexedDB and are sent to Google Drive only when Drive backup is configured. Local browser data and manual exports are not encrypted by the optional Drive encryption setting. The PIN/passkey is an app screen lock, not local database encryption.
+There is no CashTrack application backend. Transactions are stored locally in IndexedDB and are sent to Google Drive only when Drive backup is configured. Local browser data and manual exports are not encrypted by the optional Drive encryption setting. The PIN is an app screen lock, not local database encryption. Passkey / Face ID screen locking is temporarily unavailable.
 
 Drive backup is not a sync engine. If the Drive file changes elsewhere, CashTrack warns and preserves both versions rather than silently overwriting the remote copy. Avoid editing on multiple devices at the same time. Automatic backups run only while the app is open; they cannot run in the background after the PWA is closed. Browser storage can still be cleared or evicted, so verify a Drive backup and keep any encryption recovery key offline.
 
@@ -29,7 +29,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-For Google Drive OAuth and passkey testing, use HTTPS or `localhost`. Configure a Google OAuth web client and authorized origins as described in the deployment guide.
+For Google Drive OAuth and PIN-lock testing, use HTTPS or `localhost`. Configure a Google OAuth web client and authorized origins as described in the deployment guide.
 
 ## Verify before deploying
 

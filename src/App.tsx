@@ -43,6 +43,7 @@ export default function App() {
   )
   const googleClientId = settings?.googleClientId ?? null
   const hasTransactions = transactions.length > 0
+  const pinLockEnabled = Boolean(settings?.lockEnabled && settings.pinHash)
 
   useEffect(() => {
     latestSettingsRef.current = settings
@@ -123,10 +124,10 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
   useEffect(() => {
-    const onVisibility = () => { if (document.visibilityState === 'hidden' && settings?.lockEnabled) setUnlocked(false) }
+    const onVisibility = () => { if (document.visibilityState === 'hidden' && pinLockEnabled) setUnlocked(false) }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [settings?.lockEnabled])
+  }, [pinLockEnabled])
 
   const togglePrivacy = async () => {
     if (settings) await db.settings.update('default', { privacyBlur: !settings.privacyBlur })
@@ -227,6 +228,6 @@ export default function App() {
       <span>{toast.label}</span>
     </div>}
     <UpdatePrompt />
-    {settings.lockEnabled && !unlocked && <LockScreen settings={settings} onUnlock={() => setUnlocked(true)} />}
+    {pinLockEnabled && !unlocked && <LockScreen settings={settings} onUnlock={() => setUnlocked(true)} />}
   </div>
 }

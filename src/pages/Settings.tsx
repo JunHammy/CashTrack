@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Download, Fingerprint, Moon, Pencil, Sun, Trash2, Upload, X } from 'lucide-react'
+import { Check, Download, Moon, Pencil, Sun, Trash2, Upload, X } from 'lucide-react'
 import { db, type Settings as SettingsType } from '../db/db'
 import {
     addSettingsOption,
@@ -19,7 +19,7 @@ import {
     isBackupStale,
     overwriteRemoteAfterConflict,
 } from '../services/googleDriveService'
-import { hashPin, registerPasskey } from '../services/securityService'
+import { hashPin } from '../services/securityService'
 import { generateBackupRecoveryKey, importBackupRecoveryKey } from '../services/backupEncryption'
 import { importSnapshot, validateSnapshot, type ImportMode } from '../core/snapshot'
 import { exportDatabaseSnapshot, snapshotRepository } from '../db/snapshotRepository'
@@ -359,7 +359,6 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
         }
     }
     const enablePin = async () => { if (!/^\d{4,6}$/.test(pin)) { onToast('PIN must be 4–6 digits'); return } await save({ lockEnabled: true, pinHash: await hashPin(pin) }); setPin(''); onToast('PIN lock enabled') }
-    const enablePasskey = async () => { try { const cred = await registerPasskey(); await save({ lockEnabled: true, webauthnCredId: cred }); onToast('Passkey enabled') } catch (error) { console.error('Passkey setup failed', error); onToast('Something went wrong') } }
 
     return <main className="page settings-page">
         <header className="page-heading"><div><span className="eyebrow">PREFERENCES</span><h1>Settings</h1></div></header>
@@ -518,7 +517,7 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
                 <input inputMode="numeric" type="password" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} placeholder="4–6 digit PIN" aria-label="PIN" />
                 <button onClick={() => void enablePin()}>Set PIN</button>
             </div>
-            <button className="theme-button" onClick={() => void enablePasskey()}><Fingerprint size={16} /> Enable Passkey / Face ID</button>
+            <p className="exchange-note">Passkey / Face ID screen locking is temporarily unavailable. PIN locking remains available.</p>
         </section>
 
     </main>
