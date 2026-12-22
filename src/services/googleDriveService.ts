@@ -90,10 +90,12 @@ export function createDriveService(dependencies: DriveServiceDependencies) {
 
   const recordFailure = async (error: unknown): Promise<GoogleDriveError> => {
     const driveError = makeError(error)
+    const message = driveError.message.replace(/\s+/g, ' ').trim().slice(0, 240)
     if (driveError.kind === 'auth') dependencies.clearToken()
     try {
       await dependencies.saveSettings({
         backupError: driveError.kind,
+        backupErrorMessage: message || null,
         driveAuthRequired: driveError.kind === 'auth',
         lastBackupAttemptAt: dependencies.now(),
       })
@@ -257,6 +259,7 @@ export function createDriveService(dependencies: DriveServiceDependencies) {
         lastBackupCount: snapshot.transactionCount,
         lastBackupAttemptAt: now,
         backupError: null,
+        backupErrorMessage: null,
         driveAuthRequired: false,
         backupConflictRemoteModifiedTime: null,
       })

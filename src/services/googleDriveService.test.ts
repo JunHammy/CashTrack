@@ -139,6 +139,7 @@ describe('Google Drive backup use cases', () => {
     await expect(service.backupToDrive(settings)).rejects.toMatchObject({ kind: 'auth' })
     expect(savedPatches).toContainEqual(expect.objectContaining({
       backupError: 'auth',
+      backupErrorMessage: 'Unauthorized',
       driveAuthRequired: true,
     }))
     expect(savedPatches.some(patch => 'lastSyncedAt' in patch)).toBe(false)

@@ -38,6 +38,14 @@ class LedgerFlowDB extends Dexie {
         backupDeviceId: null,
       })
     })
+    this.version(14).stores({
+      transactions: 'id, date, category, account, type, createdAt',
+      settings: 'id',
+    }).upgrade(async transaction => {
+      await transaction.table('settings').toCollection().modify({
+        backupErrorMessage: null,
+      })
+    })
   }
 }
 
@@ -62,6 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastBackupCount: null,
   lastBackupAttemptAt: null,
   backupError: null,
+  backupErrorMessage: null,
   driveAuthRequired: false,
 }
 

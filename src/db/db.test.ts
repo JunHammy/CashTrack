@@ -117,6 +117,45 @@ describe('database schema upgrade', () => {
     })
   })
 
+  it('adds persistent backup error details when upgrading version 13', async () => {
+    db.close()
+    await Dexie.delete('LedgerFlow')
+    const previous = new Dexie('LedgerFlow')
+    previous.version(13).stores({
+      transactions: 'id, date, category, account, type, createdAt',
+      settings: 'id',
+    })
+    await previous.table('transactions').put({
+      id: 'preserved-v13',
+      date: '2025-01-01',
+      time: '12:00',
+      type: 'out',
+      amountMinor: 123,
+      category: 'Test',
+      account: 'Cash',
+      toAccount: null,
+      note: '',
+      tags: [],
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    await previous.table('settings').put({
+      id: 'default',
+      googleClientId: 'client-id',
+      backupError: 'auth',
+      driveAuthRequired: true,
+    })
+    previous.close()
+
+    await db.open()
+    expect(await db.transactions.get('preserved-v13')).toMatchObject({ amountMinor: 123 })
+    expect(await db.settings.get('default')).toMatchObject({
+      backupError: 'auth',
+      backupErrorMessage: null,
+      driveAuthRequired: true,
+    })
+  })
+
   it('persists the non-extractable Drive encryption key in IndexedDB', async () => {
     await db.open()
     const { key } = await generateBackupRecoveryKey()

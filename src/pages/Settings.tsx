@@ -308,6 +308,7 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo, onBa
                 lastBackupRemoteModifiedTime: restoredCurrent ? backupEntry.currentModifiedTime : null,
                 backupConflictRemoteModifiedTime: null,
                 backupError: null,
+                backupErrorMessage: null,
                 driveAuthRequired: false,
                 ...(restoredCurrent && backupEntry.currentModifiedTime ? {
                     lastSyncedAt: Date.parse(backupEntry.currentModifiedTime),
@@ -344,6 +345,7 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo, onBa
                 lastBackupCount: backup.snapshot.transactionCount,
                 backupConflictRemoteModifiedTime: null,
                 backupError: null,
+                backupErrorMessage: null,
                 driveAuthRequired: false,
             })
             onUndo(undoSnapshotChange(previous), 'Drive conflict restore', 'restore')
@@ -497,6 +499,7 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo, onBa
                             : settings.backupError === 'conflict'
                                 ? 'Drive changed since the last backup. Both copies are preserved; choose which one to keep below.'
                                 : 'The Google Drive operation failed. Retry or reconnect Google.'}
+                            {settings.backupErrorMessage && <span className="backup-error-detail">{settings.backupErrorMessage}</span>}
             </p>}
             {settings.backupError === 'conflict' && <div className="backup-conflict-actions">
                 <button onClick={() => void restoreCurrentDriveCopy()}>Use Drive copy</button>

@@ -34,5 +34,6 @@ export interface Settings {
   lastBackupCount: number | null
   lastBackupAttemptAt: number | null
   backupError: 'auth' | 'network' | 'quota' | 'other' | 'conflict' | null
+  backupErrorMessage: string | null
   driveAuthRequired: boolean
 }
