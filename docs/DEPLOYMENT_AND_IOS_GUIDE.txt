@@ -35,9 +35,11 @@ GOOGLE DRIVE OAUTH
 1. Open console.cloud.google.com and create a project.
 2. For a new project used only by your own Google account, choose Google's Personal audience mode if available. This choice is permanent for the project and limits authorization to its creator. Choose External instead only if you intend to authorize other accounts.
 3. Enable the Google Drive API and create OAuth 2.0 credentials -> Web application.
-4. Add the deployed HTTPS origin and localhost origin to Authorized JavaScript origins.
-5. Copy the generated Client ID into CashTrack Settings -> Google Drive, then choose Backup now to authorize and create the first backup.
-6. CashTrack requests https://www.googleapis.com/auth/drive.file only. It uses Google's browser token model: access tokens are short-lived and there is no refresh token stored by CashTrack. Automatic silent authorization is best-effort; Google may require you to choose Backup now or reconnect, especially on iOS. A long-lived Google consent grant does not guarantee a long-lived access token.
+4. Deploy or use the Sanctum OAuth token proxy, set its GOOGLE_CLIENT_SECRET as a Worker secret, and configure its allowed origins to include the CashTrack site origin. The proxy only exchanges OAuth codes and refresh tokens; it does not receive ledger data.
+5. Set VITE_AUTH_PROXY_URL to the proxy base URL (without /token) in the local `.env` or the hosting build environment. For GitHub Pages, add it as the repository variable `VITE_AUTH_PROXY_URL`; Cloudflare Pages and Vercel need the same build variable. `.env.example` shows the expected format.
+6. In the OAuth client, add the deployed HTTPS origin and localhost origin to Authorized JavaScript origins. Add the callback URL `https://<host>/<base-path>/oauth-callback.html` to Authorized redirect URIs (for local Vite, `http://localhost:5173/oauth-callback.html`; use the actual port if it differs).
+7. Copy the generated Client ID into CashTrack Settings -> Google Drive, then choose Backup now to authorize and create the first backup.
+8. CashTrack requests `https://www.googleapis.com/auth/drive.file`. It stores the refresh token in this browser's localStorage and keeps access tokens in memory; after the first consent, app startup refreshes tokens through the proxy without opening a popup. The refresh token stays on this device and is not included in Drive backups or JSON exports. The initial sign-in and any reconnect still require a popup. Google may expire refresh tokens after seven days while an external OAuth app remains in Testing status.
 
 BACKUP AND RESTORE
 - CashTrack saves transactions locally first, then debounces automatic Drive backups on app launch and after ledger changes. Automatic backups use silent authorization; if the app is offline or authorization fails, the local data remains available and the banner shows pending/failure status. Pending backups retry when the app returns online or to the foreground.

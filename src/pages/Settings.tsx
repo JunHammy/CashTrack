@@ -19,6 +19,7 @@ import {
     isBackupStale,
     overwriteRemoteAfterConflict,
 } from '../services/googleDriveService'
+import { hasStoredDriveAuthorization } from '../services/googleDriveAuth'
 import { hashPin } from '../services/securityService'
 import { generateBackupRecoveryKey, importBackupRecoveryKey } from '../services/backupEncryption'
 import { importSnapshot, validateSnapshot, type ImportMode } from '../core/snapshot'
@@ -226,11 +227,14 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
         }
     }
     const backup = async () => {
-        const backupSettings = { ...settings, googleClientId: clientId.trim() || null }
+        const googleClientId = clientId.trim() || null
+        const backupSettings = { ...settings, googleClientId }
         try {
-            if (backupSettings.googleClientId) await authorizeDrive({ googleClientId: backupSettings.googleClientId })
+            if (googleClientId && (settings.driveAuthRequired || !hasStoredDriveAuthorization(googleClientId))) {
+                await authorizeDrive({ googleClientId })
+            }
             await save({ googleClientId: backupSettings.googleClientId })
-            const result = await backupToDrive(backupSettings)
+            const result = await backupToDrive(backupSettings, { interactive: false, skipEmpty: false })
             onToast(result ? 'Backup uploaded and verified' : 'Backup skipped because local data is empty')
         } catch (error) {
             console.error('Backup failed', error)
@@ -279,12 +283,14 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
     }
     const restore = async () => {
         try {
+            const googleClientId = clientId.trim()
+            const interactive = Boolean(googleClientId && (settings.driveAuthRequired || !hasStoredDriveAuthorization(googleClientId)))
             const backupEntry = await findLatestBackupEntry({
-                googleClientId: clientId.trim() || null,
+                googleClientId: googleClientId || null,
                 driveEncryptionKey: settings.driveEncryptionKey,
                 lastBackupRemoteModifiedTime: settings.lastBackupRemoteModifiedTime,
                 backupDeviceId: settings.backupDeviceId,
-            }, true)
+            }, interactive)
             if (!backupEntry) { onToast('No Drive backup found'); return }
             const backup = backupEntry.snapshot
             const dates = backup.transactions.map(transaction => transaction.date).sort()
@@ -313,12 +319,14 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
     }
     const restoreCurrentDriveCopy = async () => {
         try {
+            const googleClientId = clientId.trim()
+            const interactive = Boolean(googleClientId && (settings.driveAuthRequired || !hasStoredDriveAuthorization(googleClientId)))
             const backup = await findCurrentBackup({
-                googleClientId: clientId.trim() || null,
+                googleClientId: googleClientId || null,
                 driveEncryptionKey: settings.driveEncryptionKey,
                 lastBackupRemoteModifiedTime: settings.lastBackupRemoteModifiedTime,
                 backupDeviceId: settings.backupDeviceId,
-            }, true)
+            }, interactive)
             if (!backup) { onToast('No current Drive backup found'); return }
             if (!backup.modifiedTime) throw new Error('Drive did not return a version time for the current backup')
             const dates = backup.snapshot.transactions.map(transaction => transaction.date).sort()
@@ -345,9 +353,12 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
         if (settings.backupError !== 'conflict') return
         if (!confirm('Replace the current Drive backup with this device’s transactions? The previous Drive copy and this device’s conflict snapshot will remain available.')) return
         try {
-            if (clientId.trim()) await authorizeDrive({ googleClientId: clientId.trim() })
+            const googleClientId = clientId.trim()
+            if (googleClientId && (settings.driveAuthRequired || !hasStoredDriveAuthorization(googleClientId))) {
+                await authorizeDrive({ googleClientId })
+            }
             const result = await overwriteRemoteAfterConflict({
-                googleClientId: clientId.trim() || null,
+                googleClientId: googleClientId || null,
                 driveEncryptionKey: settings.driveEncryptionKey,
                 lastBackupRemoteModifiedTime: settings.lastBackupRemoteModifiedTime,
                 backupDeviceId: settings.backupDeviceId,

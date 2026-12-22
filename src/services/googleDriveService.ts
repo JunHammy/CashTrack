@@ -314,7 +314,7 @@ export function createDriveService(dependencies: DriveServiceDependencies) {
       return Promise.reject(new GoogleDriveError('other', 'Wait for the current Google Drive backup to finish, then try again'))
     }
     return startBackup(settings, {
-      interactive: true,
+      interactive: false,
       skipEmpty: false,
       expectedRemoteModifiedTime,
     })

@@ -25,7 +25,7 @@ FOLDER MAP
 src/core/ contains framework-free domain, integer money, snapshot codec, backup policy, totals, and undo-stack logic. src/db/ contains Dexie schema and thin snapshot/undo adapters. src/services/ contains spreadsheet, GIS auth, Drive transport/use cases, and security adapters. UI lives in src/pages/, src/components/, src/hooks/, and src/App.tsx.
 
 KEY DECISIONS
-Privacy masking is a settings-backed global preference. Undo uses operation-specific inverse actions in a bounded LIFO stack, with a 4-second window per action. The service worker precaches app assets and presents an update prompt. Google Identity Services uses short-lived access tokens and does not provide a refresh token in this app; silent reauthorization is best-effort and may require a user gesture.
+Privacy masking is a settings-backed global preference. Undo uses operation-specific inverse actions in a bounded LIFO stack, with a 4-second window per action. The service worker precaches app assets and presents an update prompt. Google OAuth uses PKCE authorization-code sign-in through a server-side token proxy; refresh tokens persist in browser localStorage and renew short-lived access tokens without startup popups. OAuth tokens are never included in CashTrack snapshots.
 
 SCHEMA CHANGE CONVENTION
 For every future Dexie schema change, increment the schema version, provide an upgrade callback, and add a test that opens a database created at the immediately previous version. Never clear or replace user data before validated replacement data is ready. The development-only v10-to-v11 reset, v11-to-v12 backup-status upgrade, and v12-to-v13 encrypted-backup/conflict metadata upgrade are covered by upgrade tests.

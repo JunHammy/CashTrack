@@ -25,6 +25,7 @@ jobs:
       - run: npm run build
         env:
           VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
+          VITE_AUTH_PROXY_URL: ${{ vars.VITE_AUTH_PROXY_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
