@@ -8,18 +8,25 @@
     <p>Signing in… this window should close automatically.</p>
     <script>
       const params = new URLSearchParams(window.location.search)
-      if (window.opener) {
-        window.opener.postMessage(
-          {
-            type: 'cashtrack-oauth-callback',
-            code: params.get('code'),
-            state: params.get('state'),
-            error: params.get('error'),
-          },
-          window.location.origin,
-        )
+      const callbackMessage = {
+        type: 'cashtrack-oauth-callback',
+        code: params.get('code'),
+        state: params.get('state'),
+        error: params.get('error'),
       }
-      window.close()
+      if (window.opener) {
+        window.opener.postMessage(callbackMessage, window.location.origin)
+      }
+      if (callbackMessage.state && 'BroadcastChannel' in window) {
+        const channel = new BroadcastChannel(`cashtrack-oauth-${callbackMessage.state}`)
+        channel.postMessage(callbackMessage)
+        setTimeout(() => {
+          channel.close()
+          window.close()
+        }, 100)
+      } else {
+        window.close()
+      }
     </script>
   </body>
 </html>

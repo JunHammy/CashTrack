@@ -8,6 +8,12 @@ describe('Google Drive authorization persistence', () => {
   let storage: Map<string, string>
   let authUrl: string | null
   let messageHandler: EventListenerOrEventListenerObject | undefined
+  let callbackChannels: Array<{
+    name: string
+    handler?: EventListenerOrEventListenerObject
+    close: ReturnType<typeof vi.fn>
+    dispatch: (data: unknown) => void
+  }>
   let fetcher: ReturnType<typeof vi.fn<typeof fetch>>
   let windowStub: Window
 
@@ -16,6 +22,29 @@ describe('Google Drive authorization persistence', () => {
     storage = new Map()
     authUrl = null
     messageHandler = undefined
+    callbackChannels = []
+    vi.stubGlobal('BroadcastChannel', class {
+      name: string
+      handler?: EventListenerOrEventListenerObject
+      close = vi.fn()
+
+      constructor(name: string) {
+        this.name = name
+        callbackChannels.push(this)
+      }
+
+      addEventListener(_type: string, handler: EventListenerOrEventListenerObject) {
+        this.handler = handler
+      }
+
+      removeEventListener() {}
+
+      dispatch(data: unknown) {
+        const event = new MessageEvent('message', { data })
+        if (typeof this.handler === 'function') this.handler(event)
+        else this.handler?.handleEvent(event)
+      }
+    })
     const popup = {
       closed: false,
       location: {
@@ -111,6 +140,25 @@ describe('Google Drive authorization persistence', () => {
       data: { type: 'cashtrack-oauth-callback', code: 'reconnect-code', state: reconnectState, error: null },
     } as MessageEvent)
     await expect(reconnect).resolves.toBe('initial-access-token')
+  })
+
+  it('accepts the callback through its state-scoped channel when opener messaging is unavailable', async () => {
+    const authorization = getDriveAccessToken(clientId, true)
+    await vi.waitFor(() => expect(authUrl).not.toBeNull())
+    const state = new URL(authUrl!).searchParams.get('state')
+    const channel = callbackChannels[0]
+
+    expect(channel.name).toBe(`cashtrack-oauth-${state}`)
+    channel.dispatch({
+      type: 'cashtrack-oauth-callback',
+      code: 'authorization-code',
+      state,
+      error: null,
+    })
+
+    await expect(authorization).resolves.toBe('initial-access-token')
+    expect(hasStoredDriveAuthorization(clientId)).toBe(true)
+    expect(channel.close).toHaveBeenCalledOnce()
   })
 
   it('does not try to open a popup during startup when no refresh token exists', async () => {

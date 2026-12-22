@@ -106,6 +106,9 @@ function isOAuthCallbackMessage(data: unknown): data is OAuthCallbackMessage {
 
 function waitForAuthCode(authUrl: string, expectedState: string, popup: Window): Promise<string> {
   return new Promise((resolve, reject) => {
+    const callbackChannel = typeof BroadcastChannel === 'function'
+      ? new BroadcastChannel(`cashtrack-oauth-${expectedState}`)
+      : null
     const timeoutId = window.setTimeout(() => {
       cleanup()
       reject(new GoogleDriveError('auth', 'Google sign-in timed out'))
@@ -125,18 +128,31 @@ function waitForAuthCode(authUrl: string, expectedState: string, popup: Window):
       window.clearTimeout(timeoutId)
       window.clearInterval(closeCheckId)
       window.removeEventListener('message', handleMessage)
+      callbackChannel?.removeEventListener('message', handleChannelMessage)
+      callbackChannel?.close()
     }
 
-    function handleMessage(event: MessageEvent) {
-      if (event.origin !== window.location.origin || !isOAuthCallbackMessage(event.data)) return
+    function handleCallback(data: unknown) {
+      if (!isOAuthCallbackMessage(data)) return
       cleanup()
-      const { code, state, error } = event.data
+      const { code, state, error } = data
       if (error) reject(new GoogleDriveError('auth', `Google sign-in failed: ${error}`))
       else if (state !== expectedState) reject(new GoogleDriveError('auth', 'Google sign-in failed: state mismatch'))
       else if (!code) reject(new GoogleDriveError('auth', 'Google sign-in returned no authorization code'))
       else resolve(code)
     }
+
+    function handleMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return
+      handleCallback(event.data)
+    }
+
+    function handleChannelMessage(event: MessageEvent) {
+      handleCallback(event.data)
+    }
+
     window.addEventListener('message', handleMessage)
+    callbackChannel?.addEventListener('message', handleChannelMessage)
     try {
       popup.location.href = authUrl
     } catch (error) {
