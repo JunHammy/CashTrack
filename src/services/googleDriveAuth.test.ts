@@ -89,6 +89,30 @@ describe('Google Drive authorization persistence', () => {
     }))
   })
 
+  it('opens a fresh popup for explicit reconnect even when an access token is cached', async () => {
+    const firstAuthorization = getDriveAccessToken(clientId, true)
+    await vi.waitFor(() => expect(authUrl).not.toBeNull())
+    const firstState = new URL(authUrl!).searchParams.get('state')
+    if (!messageHandler || typeof messageHandler === 'object') throw new Error('OAuth callback listener was not registered')
+    messageHandler({
+      origin: 'https://cashtrack.example',
+      data: { type: 'cashtrack-oauth-callback', code: 'first-code', state: firstState, error: null },
+    } as MessageEvent)
+    await expect(firstAuthorization).resolves.toBe('initial-access-token')
+
+    authUrl = null
+    const reconnect = getDriveAccessToken(clientId, true)
+    await vi.waitFor(() => expect(authUrl).not.toBeNull())
+    expect(windowStub.open).toHaveBeenCalledTimes(2)
+    const reconnectState = new URL(authUrl!).searchParams.get('state')
+    if (!messageHandler || typeof messageHandler === 'object') throw new Error('OAuth callback listener was not registered')
+    messageHandler({
+      origin: 'https://cashtrack.example',
+      data: { type: 'cashtrack-oauth-callback', code: 'reconnect-code', state: reconnectState, error: null },
+    } as MessageEvent)
+    await expect(reconnect).resolves.toBe('initial-access-token')
+  })
+
   it('does not try to open a popup during startup when no refresh token exists', async () => {
     await expect(getDriveAccessToken(clientId, false)).rejects.toThrow(/one-time sign-in/)
     expect(windowStub.open).not.toHaveBeenCalled()

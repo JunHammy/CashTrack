@@ -259,7 +259,7 @@ export function getDriveAccessToken(clientId: string, interactive: boolean): Pro
   }
 
   const now = Date.now()
-  if (cachedToken?.clientId === clientId && cachedToken.expiresAt > now + TOKEN_REFRESH_BUFFER_MS) {
+  if (!interactive && cachedToken?.clientId === clientId && cachedToken.expiresAt > now + TOKEN_REFRESH_BUFFER_MS) {
     return Promise.resolve(cachedToken.accessToken)
   }
   const requestKey = `${clientId}:${interactive ? 'interactive' : 'silent'}`
