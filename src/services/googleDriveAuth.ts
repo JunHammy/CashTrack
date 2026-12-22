@@ -273,7 +273,7 @@ export function getDriveAccessToken(clientId: string, interactive: boolean): Pro
       : (() => {
         const stored = readStoredAuthorization()
         if (!stored || stored.clientId !== clientId) {
-          return Promise.reject(new GoogleDriveError('auth', 'Google Drive needs a one-time sign-in; open Settings and choose Backup now'))
+          return Promise.reject(new GoogleDriveError('auth', 'Google Drive needs a one-time sign-in. In Settings, tap Reconnect Google to authorize and back up.'))
         }
         return refreshAccessToken(clientId, stored.refreshToken)
       })()

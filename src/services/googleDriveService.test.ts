@@ -129,6 +129,25 @@ describe('Google Drive backup use cases', () => {
     await expect(authorization).resolves.toBe('access-token')
   })
 
+  it('clears a stale authorization warning after interactive sign-in succeeds', async () => {
+    const saveSettings = vi.fn(async () => undefined)
+    const loadSettings = async () => ({
+      ...settings,
+      backupError: 'auth' as const,
+      backupErrorMessage: 'Google Drive needs a one-time sign-in',
+      driveAuthRequired: true,
+    })
+    const { service } = makeService({ loadSettings, saveSettings })
+
+    await expect(service.authorizeDrive({ googleClientId: 'client-id' })).resolves.toBe('access-token')
+
+    expect(saveSettings).toHaveBeenCalledWith({
+      backupError: null,
+      backupErrorMessage: null,
+      driveAuthRequired: false,
+    })
+  })
+
   it('does not record a successful sync after a non-OK Drive response', async () => {
     const savedPatches: Partial<Settings>[] = []
     const saveSettings = vi.fn(async (patch: Partial<Settings>) => { savedPatches.push(patch) })

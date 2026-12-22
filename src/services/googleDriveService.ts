@@ -108,7 +108,16 @@ export function createDriveService(dependencies: DriveServiceDependencies) {
   const authorizeDrive = async (settings: Pick<Settings, 'googleClientId'>): Promise<string> => {
     if (!settings.googleClientId) throw new GoogleDriveError('auth', 'Save a Google OAuth Client ID first')
     try {
-      return await dependencies.auth(settings.googleClientId, true)
+      const accessToken = await dependencies.auth(settings.googleClientId, true)
+      const currentSettings = await dependencies.loadSettings?.()
+      if (currentSettings?.backupError === 'auth' || currentSettings?.driveAuthRequired) {
+        await dependencies.saveSettings({
+          backupError: null,
+          backupErrorMessage: null,
+          driveAuthRequired: false,
+        })
+      }
+      return accessToken
     } catch (error) {
       await recordFailure(error)
       throw error
