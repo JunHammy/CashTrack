@@ -34,11 +34,12 @@ interface Props {
     onDark: (value: boolean) => void
     onToast: (message: string) => void
     onUndo: (action: () => Promise<void>, label: string, operation: UndoOperation) => void
+    onBackupStateChange: (state: 'idle' | 'pending' | 'syncing' | 'failed') => void
 }
 
 const INITIAL_STATUS_TIME = Date.now()
 
-export default function Settings({ settings, dark, onDark, onToast, onUndo }: Props) {
+export default function Settings({ settings, dark, onDark, onToast, onUndo, onBackupStateChange }: Props) {
     const { transactions } = useLedger()
     const [currency, setCurrency] = useState(settings.currencySymbol)
     const [category, setCategory] = useState('')
@@ -229,14 +230,17 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
     const backup = async () => {
         const googleClientId = clientId.trim() || null
         const backupSettings = { ...settings, googleClientId }
+        onBackupStateChange('syncing')
         try {
             if (googleClientId && (settings.driveAuthRequired || !hasStoredDriveAuthorization(googleClientId))) {
                 await authorizeDrive({ googleClientId })
             }
             await save({ googleClientId: backupSettings.googleClientId })
             const result = await backupToDrive(backupSettings, { interactive: false, skipEmpty: false })
+            onBackupStateChange('idle')
             onToast(result ? 'Backup uploaded and verified' : 'Backup skipped because local data is empty')
         } catch (error) {
+            onBackupStateChange('failed')
             console.error('Backup failed', error)
             onToast(error instanceof Error ? error.message : 'Backup failed')
         }
@@ -352,6 +356,7 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
     const keepLocalAfterConflict = async () => {
         if (settings.backupError !== 'conflict') return
         if (!confirm('Replace the current Drive backup with this device’s transactions? The previous Drive copy and this device’s conflict snapshot will remain available.')) return
+        onBackupStateChange('syncing')
         try {
             const googleClientId = clientId.trim()
             if (googleClientId && (settings.driveAuthRequired || !hasStoredDriveAuthorization(googleClientId))) {
@@ -363,8 +368,10 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo }: Pr
                 lastBackupRemoteModifiedTime: settings.lastBackupRemoteModifiedTime,
                 backupDeviceId: settings.backupDeviceId,
             }, settings.backupConflictRemoteModifiedTime)
+            onBackupStateChange('idle')
             onToast(result ? 'This device is now the current Drive backup' : 'No local transactions to back up')
         } catch (error) {
+            onBackupStateChange('failed')
             console.error('Conflict resolution failed', error)
             onToast(error instanceof Error ? error.message : 'Could not resolve the Drive conflict')
         }

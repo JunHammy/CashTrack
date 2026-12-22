@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Cloud, Eye, EyeOff, History as HistoryIcon, Moon, PlusCircle, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Cloud, CloudUpload, Eye, EyeOff, History as HistoryIcon, Moon, PlusCircle, RefreshCw, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { db } from './db/db'
 import { requestPersistentStorage } from './core/storagePersistence'
 import { backupAfterEdit, isBackupStale } from './services/googleDriveService'
@@ -12,7 +12,7 @@ import LockScreen from './components/LockScreen'
 import UpdatePrompt from './components/UpdatePrompt'
 
 type Tab = 'add' | 'history' | 'settings'
-type AutomaticBackupState = 'idle' | 'pending' | 'syncing' | 'failed'
+type BackupActivityState = 'idle' | 'pending' | 'syncing' | 'failed'
 
 let persistStorageRequested = false
 
@@ -30,12 +30,12 @@ export default function App() {
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [undoBusy, setUndoBusy] = useState(false)
   const [toast, setToast] = useState<{ key: number; label: string } | null>(null)
-  const [automaticBackupState, setAutomaticBackupState] = useState<AutomaticBackupState>('idle')
+  const [backupActivityState, setBackupActivityState] = useState<BackupActivityState>('idle')
   const [backupRetrySequence, setBackupRetrySequence] = useState(0)
   const [backupStatusTime, setBackupStatusTime] = useState(() => Date.now())
   const undoSequence = useRef(0)
   const undoInProgress = useRef(false)
-  const automaticBackupStateRef = useRef<AutomaticBackupState>('idle')
+  const backupActivityStateRef = useRef<BackupActivityState>('idle')
   const latestSettingsRef = useRef(settings)
   const transactionRevision = useMemo(
     () => transactions.map(transaction => `${transaction.id}:${transaction.updatedAt}`).join('|'),
@@ -62,25 +62,25 @@ export default function App() {
     })
   }, [])
   useEffect(() => {
-    automaticBackupStateRef.current = automaticBackupState
-  }, [automaticBackupState])
+    backupActivityStateRef.current = backupActivityState
+  }, [backupActivityState])
   useEffect(() => {
     if (!googleClientId || !hasTransactions) return
-    const pendingTimer = window.setTimeout(() => setAutomaticBackupState('pending'), 0)
+    const pendingTimer = window.setTimeout(() => setBackupActivityState('pending'), 0)
     const backupTimer = window.setTimeout(() => {
       if (!navigator.onLine) {
-        setAutomaticBackupState('pending')
+        setBackupActivityState('pending')
         return
       }
 
-      setAutomaticBackupState('syncing')
+      setBackupActivityState('syncing')
       const currentSettings = latestSettingsRef.current
       if (!currentSettings) return
       void backupAfterEdit(currentSettings).then(() => {
-        setAutomaticBackupState('idle')
+        setBackupActivityState('idle')
       }).catch(error => {
         console.warn('Automatic Google Drive backup failed', error)
-        setAutomaticBackupState('failed')
+        setBackupActivityState('failed')
       })
     }, 1200)
     return () => {
@@ -91,7 +91,7 @@ export default function App() {
   useEffect(() => {
     const retryPendingBackup = () => {
       if (latestSettingsRef.current?.backupError === 'conflict') return
-      if (automaticBackupStateRef.current === 'pending' || automaticBackupStateRef.current === 'failed') {
+      if (backupActivityStateRef.current === 'pending' || backupActivityStateRef.current === 'failed') {
         setBackupRetrySequence(sequence => sequence + 1)
       }
     }
@@ -165,31 +165,40 @@ export default function App() {
 
   if (!settings) return <main className="loading">Opening CashTrack…</main>
 
-  const backupHealthText = !settings.googleClientId
-    ? 'Google Drive backup not set up'
-    : settings.backupError === 'conflict'
+  const backupHealthText = backupActivityState === 'syncing'
+    ? 'Backing up to Google Drive…'
+    : backupActivityState === 'pending'
+      ? 'Drive backup pending — waiting for a connection'
+    : !settings.googleClientId
+      ? 'Google Drive backup not set up'
+      : settings.backupError === 'conflict'
       ? 'Drive changed elsewhere — review Settings'
-    : settings.backupError || (automaticBackupState === 'failed'
+    : settings.backupError || (backupActivityState === 'failed'
       && (settings.lastBackupAttemptAt === null || settings.lastSyncedAt === null || settings.lastBackupAttemptAt > settings.lastSyncedAt))
       ? settings.driveAuthRequired ? 'Reconnect Google to back up' : 'Drive backup failed — open Settings'
-      : automaticBackupState === 'pending'
-        ? 'Drive backup pending — waiting for a connection'
-        : automaticBackupState === 'syncing'
-          ? 'Backing up to Google Drive…'
-          : settings.lastSyncedAt === null
+      : settings.lastSyncedAt === null
             ? 'No successful Drive backup yet'
             : isBackupStale(settings.lastSyncedAt, backupStatusTime)
               ? `Last Drive backup is stale · ${new Date(settings.lastSyncedAt).toLocaleString()}`
               : `Backed up to Drive · ${new Date(settings.lastSyncedAt).toLocaleString()}`
-  const hasUnresolvedBackupFailure = Boolean(settings.backupError) || (automaticBackupState === 'failed'
+  const hasUnresolvedBackupFailure = Boolean(settings.backupError) || (backupActivityState === 'failed'
     && (settings.lastBackupAttemptAt === null || settings.lastSyncedAt === null || settings.lastBackupAttemptAt > settings.lastSyncedAt))
-  const backupHealthTone = !settings.googleClientId || hasUnresolvedBackupFailure
-    ? 'attention'
-    : automaticBackupState === 'pending' || automaticBackupState === 'syncing'
-      ? 'pending'
+  const backupHealthTone = backupActivityState === 'pending' || backupActivityState === 'syncing'
+    ? 'pending'
+    : !settings.googleClientId || hasUnresolvedBackupFailure
+      ? 'attention'
       : settings.lastSyncedAt !== null && !isBackupStale(settings.lastSyncedAt, backupStatusTime)
         ? 'fresh'
         : 'attention'
+  const BackupStatusIcon = backupActivityState === 'syncing'
+    ? RefreshCw
+    : backupActivityState === 'pending'
+      ? CloudUpload
+      : hasUnresolvedBackupFailure || !settings.googleClientId
+        ? AlertCircle
+        : settings.lastSyncedAt !== null && !isBackupStale(settings.lastSyncedAt, backupStatusTime)
+          ? CheckCircle2
+          : Cloud
 
   return <div className="app-shell">
     <header className="topbar">
@@ -198,6 +207,14 @@ export default function App() {
         <span>CashTrack</span>
       </div>
       <div className="header-actions">
+        <button
+          className={`icon-button backup-status-button ${backupHealthTone}`}
+          onClick={() => setTab('settings')}
+          aria-label={`${backupHealthText}. Open backup settings.`}
+          title={backupHealthText}
+        >
+          <BackupStatusIcon className={backupActivityState === 'syncing' ? 'backup-status-spinning' : undefined} size={18} />
+        </button>
         <button className="icon-button" onClick={() => setDark(value => !value)} aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'}>
           {dark ? <Sun size={18} /> : <Moon size={18} />}
         </button>
@@ -206,14 +223,9 @@ export default function App() {
         </button>
       </div>
     </header>
-    <button className={`backup-health-banner ${backupHealthTone}`} onClick={() => setTab('settings')} aria-label={`${backupHealthText}. Open backup settings.`}>
-      <Cloud size={16} aria-hidden="true" />
-      <span>{backupHealthText}</span>
-      <span className="backup-health-action">Settings</span>
-    </button>
     {tab === 'add' && <QuickAdd transactions={transactions} settings={settings} privacyBlur={settings.privacyBlur} onUndo={offerUndo} onToast={showToast} onOpenSettings={() => setTab('settings')} />}
     {tab === 'history' && <History transactions={transactions} settings={settings} privacyBlur={settings.privacyBlur} onUndo={offerUndo} onToast={showToast} />}
-    {tab === 'settings' && <Settings settings={settings} dark={dark} onDark={setDark} onToast={showToast} onUndo={offerUndo} />}
+    {tab === 'settings' && <Settings settings={settings} dark={dark} onDark={setDark} onToast={showToast} onUndo={offerUndo} onBackupStateChange={setBackupActivityState} />}
     <nav className="bottom-nav" aria-label="Main">
       {TABS.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined}>
         <Icon />

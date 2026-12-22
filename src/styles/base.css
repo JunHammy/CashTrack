@@ -1494,43 +1494,26 @@ select,
     background: rgba(38, 145, 98, 0.07);
 }
 
-.backup-health-banner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: calc(100% - 32px);
-    margin: 8px 16px 0;
-    padding: 9px 12px;
-    border: 1px solid var(--lf-border);
-    border-radius: var(--lf-radius-sm);
-    background: var(--lf-surface);
-    color: var(--lf-text-soft);
-    font-size: 12px;
-    text-align: left;
+.backup-status-button.fresh {
+    color: #269162;
 }
 
-.backup-health-banner span:nth-child(2) {
-    flex: 1;
+.backup-status-button.pending {
+    color: #b4780a;
 }
 
-.backup-health-banner.fresh {
-    border-color: rgba(38, 145, 98, 0.35);
-    background: rgba(38, 145, 98, 0.07);
+.backup-status-button.attention {
+    color: #d14560;
 }
 
-.backup-health-banner.pending {
-    border-color: rgba(180, 120, 10, 0.4);
-    background: rgba(180, 120, 10, 0.08);
+.backup-status-spinning {
+    animation: backup-status-spin 1s linear infinite;
 }
 
-.backup-health-banner.attention {
-    border-color: rgba(209, 69, 96, 0.4);
-    background: rgba(209, 69, 96, 0.08);
-}
-
-.backup-health-action {
-    color: var(--lf-accent-strong);
-    font-weight: 600;
+@keyframes backup-status-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .backup-error,
