@@ -837,14 +837,14 @@ select,
     box-shadow: var(--lf-shadow);
 }
 
-.summary-card > div {
+.summary-totals {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 14px;
 }
 
-.summary-card > div > div {
+.summary-totals > div {
     min-width: 0;
 }
 
@@ -1618,6 +1618,11 @@ select,
     color: var(--lf-accent);
     border-color: var(--lf-accent-line);
     background: var(--lf-accent-soft);
+}
+
+.inline button.visibility-toggle {
+    width: 40px;
+    padding: 0;
 }
 
 .theme-button {

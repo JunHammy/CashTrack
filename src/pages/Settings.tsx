@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Download, Moon, Pencil, Sun, Trash2, Upload, X } from 'lucide-react'
+import { Check, Download, Eye, EyeOff, Moon, Pencil, Sun, Trash2, Upload, X } from 'lucide-react'
 import { db, type Settings as SettingsType } from '../db/db'
 import {
     addSettingsOption,
@@ -47,10 +47,13 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo, onBa
     const [editingCategory, setEditingCategory] = useState<{ name: string; value: string } | null>(null)
     const [editingAccount, setEditingAccount] = useState<{ name: string; value: string } | null>(null)
     const [clientId, setClientId] = useState(settings.googleClientId ?? '')
+    const [showClientId, setShowClientId] = useState(false)
     const [pin, setPin] = useState('')
     const [snapshotMode, setSnapshotMode] = useState<ImportMode>('merge')
     const [pendingEncryption, setPendingEncryption] = useState<{ key: CryptoKey; recoveryKey: string } | null>(null)
     const [recoveryKeyInput, setRecoveryKeyInput] = useState('')
+    const [showPendingRecoveryKey, setShowPendingRecoveryKey] = useState(false)
+    const [showRecoveryKeyInput, setShowRecoveryKeyInput] = useState(false)
     const [driveBackupState, setDriveBackupState] = useState<{ clientId: string | null; exists: boolean | null }>(() => ({
         clientId: settings.googleClientId,
         exists: null,
@@ -476,7 +479,10 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo, onBa
         <section className="settings-card">
             <h3>Google Drive</h3>
             <div className="inline">
-                <input value={clientId} onChange={e => setClientId(e.target.value)} placeholder="OAuth Client ID" aria-label="Google OAuth client ID" />
+                <input type={showClientId ? 'text' : 'password'} autoComplete="off" value={clientId} onChange={e => setClientId(e.target.value)} placeholder="OAuth Client ID" aria-label="Google OAuth client ID" />
+                <button type="button" className="visibility-toggle" aria-label={`${showClientId ? 'Hide' : 'Show'} Google OAuth client ID`} aria-pressed={showClientId} onClick={() => setShowClientId(value => !value)}>
+                    {showClientId ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
                 <button onClick={() => void save({ googleClientId: clientId || null })}>Save</button>
             </div>
             <div className="inline data-actions">
@@ -513,7 +519,12 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo, onBa
                     : pendingEncryption
                         ? <div className="recovery-key-setup">
                             <label htmlFor="backup-recovery-key">Save this recovery key offline before enabling encryption</label>
-                            <input id="backup-recovery-key" readOnly value={pendingEncryption.recoveryKey} onFocus={event => event.currentTarget.select()} />
+                            <div className="inline">
+                                <input id="backup-recovery-key" type={showPendingRecoveryKey ? 'text' : 'password'} readOnly value={pendingEncryption.recoveryKey} onFocus={event => event.currentTarget.select()} />
+                                <button type="button" className="visibility-toggle" aria-label={`${showPendingRecoveryKey ? 'Hide' : 'Show'} recovery key`} aria-pressed={showPendingRecoveryKey} onClick={() => setShowPendingRecoveryKey(value => !value)}>
+                                    {showPendingRecoveryKey ? <EyeOff size={17} /> : <Eye size={17} />}
+                                </button>
+                            </div>
                             <div className="inline">
                                 <button onClick={() => void copyRecoveryKey()}>Copy key</button>
                                 <button onClick={() => void confirmEncryptionKeySaved()}>I saved the key — enable</button>
@@ -523,7 +534,12 @@ export default function Settings({ settings, dark, onDark, onToast, onUndo, onBa
                         : <div className="recovery-key-setup">
                             <button onClick={() => void generateEncryptionKey()}>Generate recovery key</button>
                             <label htmlFor="recovery-key-import">Already have a recovery key?</label>
-                            <input id="recovery-key-import" value={recoveryKeyInput} onChange={event => setRecoveryKeyInput(event.target.value)} autoComplete="off" spellCheck={false} />
+                            <div className="inline">
+                                <input id="recovery-key-import" type={showRecoveryKeyInput ? 'text' : 'password'} value={recoveryKeyInput} onChange={event => setRecoveryKeyInput(event.target.value)} autoComplete="off" spellCheck={false} />
+                                <button type="button" className="visibility-toggle" aria-label={`${showRecoveryKeyInput ? 'Hide' : 'Show'} recovery key`} aria-pressed={showRecoveryKeyInput} onClick={() => setShowRecoveryKeyInput(value => !value)}>
+                                    {showRecoveryKeyInput ? <EyeOff size={17} /> : <Eye size={17} />}
+                                </button>
+                            </div>
                             <button disabled={!recoveryKeyInput.trim()} onClick={() => void importRecoveryKeyToDevice()}>Use recovery key on this device</button>
                         </div>}
             </div>

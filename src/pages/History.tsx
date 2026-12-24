@@ -103,7 +103,7 @@ export default function History({ transactions, settings, privacyBlur, onUndo, o
         </div>
 
         <section className="summary-card">
-            <div>
+            <div className="summary-totals">
                 <div><small>In</small><strong className="in">{money(income)}</strong></div>
                 <div><small>Out</small><strong className="out">{money(expense)}</strong></div>
                 <div><small>Net</small><strong className={net < 0 ? 'out' : ''}>{money(net)}</strong></div>
